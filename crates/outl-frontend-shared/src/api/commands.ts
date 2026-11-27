@@ -18,10 +18,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 
 import type {
-  BacklinksOrder,
   CreateBlockReply,
   CutBlockReply,
-  PageBacklinks,
   PageMeta,
   PageView,
   Palette,
@@ -190,33 +188,6 @@ export function resolveRef(target: string): Promise<PageMeta | null> {
  */
 export function deletePage(slug: string): Promise<PageView> {
   return invoke<PageView>("delete_page", { slug });
-}
-
-/**
- * Compute a page's backlinks lazily, off the page-open path.
- *
- * `backlinks_for_page` is an O(blocks-in-workspace) scan, so it's no
- * longer bundled into {@link PageView} — computing it there blocked the
- * first journal paint on a large workspace. Call this after the outline
- * renders (keyed on the current page slug) and fill the backlinks panel
- * when it resolves. Mirrors the TUI's lazy/cached backlinks.
- */
-export function pageBacklinks(slug: string): Promise<PageBacklinks> {
-  return invoke<PageBacklinks>("page_backlinks", { slug });
-}
-
-/**
- * Persist the backlinks-list direction (issue #142) and get `slug`'s
- * backlinks back re-sorted under it. A pure display preference — it lives
- * in `config.toml`, never the op log, so it does not converge between
- * devices (same policy as the theme). Returns only the re-sorted
- * backlinks (not a whole `PageView`): the panel already has the outline.
- */
-export function setBacklinksOrder(
-  order: BacklinksOrder,
-  slug: string,
-): Promise<PageBacklinks> {
-  return invoke<PageBacklinks>("set_backlinks_order", { order, slug });
 }
 
 /**
@@ -412,18 +383,6 @@ export function copyBlockMarkdown(id: string): Promise<string> {
 }
 
 /**
- * Paste clipboard `text` (clean outl markdown) as the sibling(s)
- * immediately after `afterId` — the `Cmd+V` of a copied block.
- */
-export function pasteBlockAfter(
-  pageId: string,
-  afterId: string,
-  text: string,
-): Promise<PageView> {
-  return invoke<PageView>("paste_block_after", { pageId, afterId, text });
-}
-
-/**
  * Cut block `id` and its subtree: render it to clean outl markdown
  * (like {@link copyBlockMarkdown}) then move it to trash (`Op::Move`,
  * never a physical removal — root `CLAUDE.md` invariant 6). The
@@ -447,6 +406,21 @@ export function cutBlock(pageId: string, id: string): Promise<CutBlockReply> {
  */
 export function copyBlockRef(id: string): Promise<string> {
   return invoke<string>("copy_block_ref", { id });
+}
+
+/**
+ * The same handle as {@link copyBlockRef}, spelled `!((blk-XXXXXX))`
+ * so a reader expands the block inline instead of linking to it — the
+ * GUI's half of the TUI's `/refer-embed`.
+ *
+ * The `!` is added in Rust, by `outl_md::inline::block_embed_token`,
+ * and deliberately not here: a client that built the embed by
+ * prefixing {@link copyBlockRef}'s result would be a second owner of
+ * the syntax, and the one that drifts is the one nobody re-reads.
+ * Same refusal as the ref when the block has no sidecar entry yet.
+ */
+export function copyBlockEmbed(id: string): Promise<string> {
+  return invoke<string>("copy_block_embed", { id });
 }
 
 /**
@@ -487,12 +461,26 @@ export function redoPage(pageId: string): Promise<PageView> {
   return invoke<PageView>("redo_page", { pageId });
 }
 
-// ── Paste (external clipboard, at the caret) ────────────────────────
+// ── Paste ───────────────────────────────────────────────────────────
 //
 // Moved to `paste.ts` under the file-size ratchet, together with the
 // `PasteReply` they return; re-exported here so the import path is
 // unchanged.
-export { pasteMarkdown, pastePlain } from "./paste";
+export { pasteBlockAfter, pasteMarkdown, pastePlain } from "./paste";
+
+// The backlinks panel's commands live in `./backlinks`, together because
+// two return the same `PageBacklinks` and the rest are the mutations
+// that act on a row of it; re-exported here so the import path stays one
+// (the `./paste` move's precedent).
+export {
+  backlinkRowOp,
+  createBacklinkSibling,
+  editBacklinkBlock,
+  pageBacklinks,
+  setBacklinksOrder,
+  unfoldAncestors,
+} from "./backlinks";
+export type { BacklinkRowOp, BacklinkSide } from "./backlinks";
 
 /**
  * Serialize a block selection — each block plus its full subtree — to
@@ -504,8 +492,10 @@ export { pasteMarkdown, pastePlain } from "./paste";
  * is also selected is dropped (the ancestor's subtree already carries
  * it), so a range spanning a parent and child never duplicates the child.
  *
- * Read-only — the backend produces the string, the caller writes it to
- * `navigator.clipboard.writeText`.
+ * Read-only — the backend produces the string and the caller writes it
+ * to the OS clipboard. The desktop goes through the clipboard-manager
+ * plugin (`src/lib/os-clipboard.ts`): a `navigator.clipboard` write after
+ * this `await` is outside the user gesture, and the webview rejects it.
  */
 export function copyMarkdown(blockIds: string[]): Promise<string> {
   return invoke<string>("copy_markdown", { blockIds });

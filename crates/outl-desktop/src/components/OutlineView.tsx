@@ -5,20 +5,16 @@ import { open } from "@tauri-apps/plugin-dialog";
 
 import {
   attachAsset,
+  copyBlockEmbed,
+  copyBlockRef,
   createBlock,
   deleteBlock,
   editBlock,
   importAssetFile,
-  instantiateTemplateAt,
-  openAsset,
-  openExternalUrl,
-  openPageBySlug,
-  openRef,
   pasteMarkdown,
   pastePlain,
   pluginRun,
   pluginSyncHooks,
-  runAutoRunBlocks,
   runCodeBlock,
   setBlockCollapsed,
   splitBlock,
@@ -26,20 +22,13 @@ import {
   setBlockProperty,
 } from "@outl/shared/api/commands";
 
-import type { PageView } from "@outl/shared/api/types";
-
 import { PageAheadOfLogBanner, ParseWarningsBanner } from "@outl/shared/warnings";
-import { isAssetLink } from "@outl/shared/links";
-import { HistoryIcon, PageGlyph, PaperclipIcon } from "@outl/shared/icons";
 import {
   findBlock,
   rawTextWithTodo,
   visualRangeSet,
 } from "@outl/shared/outline";
-import {
-  NATIVE_ASSET_PLUGIN_ID,
-  NATIVE_TEMPLATE_PLUGIN_ID,
-} from "../lib/slash-commands";
+import { createNativeSlashOps } from "./outline-native-slash";
 import { playPluginViews } from "../lib/plugin-views";
 import {
   appendMarkdownToBlock,
@@ -57,15 +46,20 @@ import {
 } from "../lib/store";
 import { BlockRow, type BlockCallbacks } from "./BlockRow";
 import { installBacklinksEffect } from "../lib/backlinks-effect";
-import { installPageChangeEffect, resetForNavigation } from "../lib/page-change";
-import { applyPageState } from "../lib/page-view";
+import { copyBlockHandleToClipboard } from "../lib/clipboard-handlers";
+import {
+  applyView,
+  handleLinkClick,
+  handleOpenPage,
+  handleRefClick,
+  handleTagClick,
+} from "../lib/outline-navigation";
+import { installPageChangeEffect } from "../lib/page-change";
 import { createCaretNavOps } from "./outline-caret-nav";
 import { createPasteOps } from "./outline-paste";
 import { createStructureOps } from "./outline-structure";
+import { PageHeader } from "./PageHeader";
 import { PageSections } from "./PageSections";
-import { PageTitle } from "./PageTitle";
-import { ZoomTitle } from "./ZoomTitle";
-import { PropertyEditor } from "./PropertyEditor";
 
 /**
  * Boot placeholder for the outline body.
@@ -127,21 +121,9 @@ export function OutlineView() {
   // (`AppShell::refreshActivePage`) since it keeps the key.
   installBacklinksEffect();
 
-  /**
-   * Fold a reply into the page's state — `applyPageState`
-   * (`lib/page-view.ts`) owns which fields that is and why the
-   * ahead-of-log notice is sticky — then auto-run the page's query
-   * blocks. The transclusion resolve rides the outline effect above,
-   * so it is not repeated here.
-   */
-  function applyView(view: PageView) {
-    applyPageState(view);
-    void runAutoRunBlocks(view.page.id)
-      .then((reply) => {
-        if (reply.ran > 0) applyPageState(reply.view);
-      })
-      .catch(() => {});
-  }
+  // `applyView` and the ref / tag / link / template-page handlers live
+  // in `lib/outline-navigation.ts`, shared with the backlink rows, so a
+  // click inside a block navigates the same way wherever it is drawn.
 
   /**
    * Memoised Visual-range membership set. Built once per
@@ -217,6 +199,18 @@ export function OutlineView() {
     setEditingId,
   });
 
+  /** `/template`, `/upload` and `/quote` — the slash rows that are
+   *  this client's own rather than a plugin's. See
+   *  `./outline-native-slash`. */
+  const nativeSlashOps = createNativeSlashOps({
+    pageId: () => appState.page?.id,
+    selectedBlockId: () => appState.selectedBlockId,
+    applyView,
+    handleError,
+    setLastError: (message) => setAppState("lastError", message),
+    attachFile: () => attachFile(),
+  });
+
   /** Tab / Shift-Tab indent and outdent. See `./outline-structure`. */
   const structureOps = createStructureOps({
     pageId: () => appState.page?.id,
@@ -225,31 +219,6 @@ export function OutlineView() {
     setSelectedBlockId: (id) => setAppState("selectedBlockId", id),
     setEditingId,
   });
-
-  async function handleRefClick(target: string) {
-    const view = await handleError(openRef(target));
-    if (!view) return;
-    // A navigation, even when the ref points back at the open page —
-    // so the zoom goes, the same way `Cmd+J` drops it.
-    resetForNavigation();
-    applyView(view);
-  }
-
-  function handleTagClick(tag: string) {
-    void handleRefClick(tag);
-  }
-
-  function handleLinkClick(href: string) {
-    // A `[label](assets/…)` link opens the uploaded file in the OS
-    // default app (`open_asset`); everything else is an external
-    // `[label](url)` opened in the system browser (scheme-guarded to
-    // http(s)/mailto). Errors land on the status line instead of
-    // throwing into the click handler.
-    const opening = isAssetLink(href) ? openAsset(href) : openExternalUrl(href);
-    void opening.catch((e) => {
-      setAppState("lastError", e instanceof Error ? e.message : String(e));
-    });
-  }
 
   const cb: BlockCallbacks = {
     onStartEdit: (id) => {
@@ -260,29 +229,10 @@ export function OutlineView() {
       setEditingId(id);
     },
     onRunPluginCommand: async (pluginId, commandId) => {
-      // Native `/template <name>`: instantiate the structural template
-      // under the block the slash was typed in (or the current
-      // selection). Intercepted here because it reuses the slash popup
-      // but is a core feature, not a plugin — `commandId` is the
-      // template name (see `templateSlashCommands`).
-      if (pluginId === NATIVE_TEMPLATE_PLUGIN_ID) {
-        const target = appState.selectedBlockId;
-        if (!target) {
-          setAppState("lastError", "select a block to insert a template");
-          return;
-        }
-        const view = await handleError(
-          instantiateTemplateAt(commandId, target),
-        );
-        if (view) applyView(view);
-        return;
-      }
-      // Native `/upload`: open the OS file picker and attach the chosen
-      // file's link — the same flow as the 📎 button, reachable inline.
-      if (pluginId === NATIVE_ASSET_PLUGIN_ID) {
-        await attachFile();
-        return;
-      }
+      // This client's own rows (`/template`, `/upload`, `/quote`) ride
+      // the plugin popup under a reserved sentinel `plugin_id`. See
+      // `./outline-native-slash`.
+      if (await nativeSlashOps.run(pluginId, commandId)) return;
       // Same dispatch the `⧉` PluginPalette runs: surface the command's
       // notifications / errors on the status line, re-render from the
       // returned view, and play any `ui-render` overlays.
@@ -354,8 +304,7 @@ export function OutlineView() {
     },
     resolveCaretExit: caretNavOps.resolveCaretExit,
     openCaretLanding: caretNavOps.openCaretLanding,
-    onIndent: structureOps.onIndent,
-    onOutdent: structureOps.onOutdent,
+    ...structureOps,
     onDeleteEmpty: async (id) => {
       const pageId = appState.page?.id;
       if (!pageId) return;
@@ -400,9 +349,16 @@ export function OutlineView() {
     onRefClick: handleRefClick,
     onTagClick: handleTagClick,
     onLinkClick: handleLinkClick,
-    onOpenPage: async (slug) => {
-      const view = await handleError(openPageBySlug(slug));
-      if (view) applyView(view);
+    onOpenPage: handleOpenPage,
+    // The bullet's right-click menu. Same round-trip the `CopyBlockRef`
+    // / `CopyBlockEmbed` chords take, down to the clipboard write, so a
+    // menu row and a chord cannot drift; only the error sink differs,
+    // and `handleError` is `safeCall` under another name.
+    onCopyBlockRef: (id) => {
+      void copyBlockHandleToClipboard(handleError(copyBlockRef(id)));
+    },
+    onCopyBlockEmbed: (id) => {
+      void copyBlockHandleToClipboard(handleError(copyBlockEmbed(id)));
     },
     onFocusBlock: (id) => {
       // Zoom into the clicked block. Also sync the selection cursor so
@@ -567,168 +523,16 @@ export function OutlineView() {
     // Classic Tailwind/flexbox/grid pitfall on both axes; the two
     // unlocks pair.
     <main class="flex h-full min-h-0 min-w-0 flex-col outline-none" data-outl-region="outline" tabIndex={-1}>
-      {/* No rule under the header: a full-width border read as two
-       *  stacked panes, not as a title naming the outline below it.
-       *  `pt-16` clears the chrome capsule, like the sidebar does. */}
-      <header class="px-12 pt-16 pb-3">
-        <div class="mx-auto max-w-3xl">
-          {/*
-           * When zoomed (Roam/Workflowy focus) the header becomes the
-           * focused block's own page-like header: a clickable path back
-           * to the journal/page + ancestors as the eyebrow, and the
-           * block's text as the title. Otherwise the normal page header.
-           */}
-          <Show
-            when={focus()}
-            fallback={
-              <>
-                {/*
-                 * Breadcrumb — mirrors the TUI's
-                 * `📅 Journal · Thursday, 2026-06-04` header. For pages,
-                 * it carries the slug instead.
-                 *
-                 * The eyebrow slot always reserves its row height
-                 * (`min-h-5`), even before the page loads (both inner
-                 * `<Show>`s off). Without the reserved height the row
-                 * collapses to 0 while `appState.page` is null at boot,
-                 * then pops in once the journal arrives and shoves the
-                 * `<h1>` title down — a visible layout shift. A stable
-                 * slot keeps the title pinned from the first frame.
-                 */}
-                <div class="mb-2 flex min-h-5 items-baseline gap-1.5 text-[12.5px] text-(--color-outl-fg-dim)">
-                  <Show when={appState.page}>
-                    <PageGlyph
-                      icon={appState.page?.icon}
-                      kind={appState.page?.kind}
-                      class="self-center"
-                    />
-                    <Show when={appState.page?.kind === "journal"}>
-                      <span>Journal ·</span>
-                    </Show>
-                    <span class="font-mono">{appState.page?.slug}</span>
-                  </Show>
-                  {/* Page chrome that is not the title: attach a file,
-                   *  and page history (issue #241). A labelled `Attach
-                   *  file` button over the first block put UI between
-                   *  the title and the page's own text. */}
-                  <Show when={appState.page}>
-                    <span class="ml-auto flex items-center gap-2.5">
-                      <button
-                        type="button"
-                        class="opacity-50 hover:opacity-100"
-                        title="Attach a file (PDF, image) as a new block"
-                        aria-label="Attach a file"
-                        onClick={attachFile}
-                      >
-                        <PaperclipIcon />
-                      </button>
-                      <button
-                        type="button"
-                        class="opacity-50 hover:opacity-100"
-                        title="Page history"
-                        aria-label="Page history"
-                        onClick={() => setAppState("timelineOpen", true)}
-                      >
-                        <HistoryIcon />
-                      </button>
-                    </span>
-                  </Show>
-                </div>
-
-                <h1 class="text-[24px] font-semibold leading-[1.2] tracking-[-0.011em]">
-                  <Show
-                    when={appState.page}
-                    fallback={<span class="opacity-40">No page open</span>}
-                  >
-                    {(page) => <PageTitle page={page()} />}
-                  </Show>
-                </h1>
-              </>
-            }
-          >
-            {(fv) => (
-              <>
-                {/*
-                 * Zoom path (eyebrow). The leading crumb is the whole
-                 * page — click it to exit the zoom and return to the
-                 * journal/page; each ancestor crumb re-focuses that
-                 * block. The focused block itself is the title below,
-                 * so it isn't a crumb.
-                 */}
-                <nav
-                  aria-label="Zoom path"
-                  class="mb-2 flex flex-wrap items-center gap-1 text-[12.5px] text-(--color-outl-fg-dim)"
-                >
-                  <button
-                    type="button"
-                    onClick={() => setAppState("focusBlockId", null)}
-                    class="flex items-center gap-1.5 opacity-70 hover:opacity-100"
-                    title="Back to page"
-                  >
-                    <PageGlyph icon={appState.page?.icon} kind={appState.page?.kind} />
-                    <span
-                      class={
-                        appState.page?.kind === "journal" ? "font-mono" : ""
-                      }
-                    >
-                      {pageCrumbLabel()}
-                    </span>
-                  </button>
-                  <For each={fv().breadcrumb}>
-                    {(crumb) => (
-                      <>
-                        <span aria-hidden="true" class="opacity-40">
-                          ›
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setAppState("focusBlockId", crumb.id)}
-                          class="max-w-[16rem] truncate opacity-70 hover:opacity-100"
-                          title={crumb.text}
-                        >
-                          {crumb.text || "(empty)"}
-                        </button>
-                      </>
-                    )}
-                  </For>
-                </nav>
-
-                {/* Title = the focused block itself, rendered the way
-                 *  every other surface renders a block — see
-                 *  `<ZoomTitle />` for why it is not `root.text`. */}
-                <h1 class="text-[24px] font-semibold leading-[1.2] tracking-[-0.011em]">
-                  <ZoomTitle
-                    root={fv().root}
-                    onRefClick={handleRefClick}
-                    onTagClick={handleTagClick}
-                    onLinkClick={handleLinkClick}
-                  />
-                </h1>
-              </>
-            )}
-          </Show>
-
-          {/*
-           * The page's own `key:: value` properties (`icon::`,
-           * `type::`, …). Same editor as the block chips, because they
-           * are the same data — the desktop showed them nowhere until
-           * now, so `icon::` was TUI-or-`.md` only (issue #13). Hidden
-           * while zoomed: the header is a *block* then, and page
-           * metadata under a block title reads as the block's.
-           */}
-          <Show when={!focus() && appState.page}>
-            <PropertyEditor
-              properties={appState.pageProperties}
-              noun="page property"
-              addAffordance="always"
-              onCommit={setPagePropertyOnCurrent}
-              onError={(msg) => setAppState("lastError", msg)}
-              chipClass="rounded bg-(--color-outl-fg)/8 px-1.5 py-0.5 text-xs opacity-70 hover:opacity-100"
-              inputClass="rounded border border-(--color-outl-accent)/50 bg-(--color-outl-bg) px-1.5 py-0.5 text-xs outline-none"
-            />
-          </Show>
-        </div>
-      </header>
+      <PageHeader
+        focus={focus}
+        pageCrumbLabel={pageCrumbLabel}
+        onAttachFile={() => void attachFile()}
+        onRefClick={(t) => void handleRefClick(t)}
+        onTagClick={handleTagClick}
+        onLinkClick={handleLinkClick}
+        onSetPageProperty={(k, v) => void setPagePropertyOnCurrent(k, v)}
+        onRenamed={applyView}
+      />
 
       <div class="outl-cursor-room min-w-0 flex-1 overflow-y-auto px-12 pt-1 pb-6">
         <div class="outl-reading mx-auto w-full max-w-3xl">

@@ -68,22 +68,23 @@ use tauri_plugin_deep_link::DeepLinkExt;
 use tracing::info;
 
 use crate::commands::{
-    add_block, attach_asset, boot_mark, copy_block_markdown, copy_block_ref, copy_markdown,
-    create_block, cut_block, date_title, delete_block, delete_page, edit_block,
-    get_editor_diagrams, get_telemetry_enabled, get_theme, get_theme_config, import_asset_file,
-    indent_block, instantiate_template_at, list_all_pages, list_outline, list_templates_cmd,
-    list_themes, merge_pages, move_block_after, move_block_down, move_block_up, next_day,
-    open_asset, open_external_file, open_journal_for, open_page_by_slug, open_ref,
-    open_today_journal, outdent_block, outl_emoji_search, outl_peer_list, outl_peer_pair_host,
-    outl_peer_pair_join, outl_peer_remove, outl_peer_status, outl_sync_now, page_backlinks,
-    paste_block_after, paste_markdown_at, paste_plain_at, plugin_config_set,
-    plugin_install_official, plugin_list, plugin_registry_list, plugin_run, plugin_secret_remove,
-    plugin_secret_set, plugin_set_enabled, plugin_settings_describe, plugin_sync_hooks,
-    plugin_toolbar, plugin_transform, plugin_transformers, plugin_uninstall, previous_day,
-    read_asset_data_url, redo_page, reload_workspace, rename_page, resolve_page_labels,
-    resolve_ref, search_blocks, search_pages, search_persons, set_backlinks_order,
-    set_block_collapsed, set_editor_diagrams, set_telemetry_enabled, split_block, today_slug_cmd,
-    toggle_pin, toggle_quote, toggle_todo, undo_page, wait_workspace_ready, workspace_stats,
+    add_block, attach_asset, backlink_row_op, boot_mark, copy_block_embed, copy_block_markdown,
+    copy_block_ref, copy_markdown, create_backlink_sibling, create_block, cut_block, date_title,
+    delete_block, delete_page, edit_backlink_block, edit_block, get_editor_diagrams,
+    get_telemetry_enabled, get_theme, get_theme_config, import_asset_file, indent_block,
+    instantiate_template_at, list_all_pages, list_outline, list_templates_cmd, list_themes,
+    merge_pages, move_block_after, move_block_down, move_block_up, next_day, open_asset,
+    open_external_file, open_journal_for, open_page_by_slug, open_ref, open_today_journal,
+    outdent_block, outl_emoji_search, outl_peer_list, outl_peer_pair_host, outl_peer_pair_join,
+    outl_peer_remove, outl_peer_status, outl_sync_now, page_backlinks, paste_block_after,
+    paste_markdown_at, paste_plain_at, plugin_config_set, plugin_install_official, plugin_list,
+    plugin_registry_list, plugin_run, plugin_secret_remove, plugin_secret_set, plugin_set_enabled,
+    plugin_settings_describe, plugin_sync_hooks, plugin_toolbar, plugin_transform,
+    plugin_transformers, plugin_uninstall, previous_day, read_asset_data_url, redo_page,
+    reload_workspace, rename_page, resolve_page_labels, resolve_ref, search_blocks, search_pages,
+    search_persons, set_backlinks_order, set_block_collapsed, set_editor_diagrams,
+    set_telemetry_enabled, split_block, today_slug_cmd, toggle_pin, toggle_quote, toggle_todo,
+    undo_page, unfold_ancestors, wait_workspace_ready, workspace_stats,
 };
 // Registered on mobile for the first time by the shared command catalog
 // (`outl_tauri_shared::wrappers`): the bodies always existed, only the
@@ -475,8 +476,8 @@ pub fn run() {
             list_action_support,
             // Page history out of the op log (read-only). New on mobile.
             page_timeline,
-            // Trash: registered, no sheet in front of it yet
-            // (`Capability::Trash`).
+            // Trash: read by `TrashSheet.tsx` (Settings and the palette);
+            // `Capability::Trash` records mobile as `Full`.
             list_trash,
             restore_trash_entry,
             device_activity,
@@ -506,6 +507,15 @@ pub fn run() {
             // Mutations
             create_block,
             edit_block,
+            edit_backlink_block,
+            // Cross-page: the same gestures aimed at a backlink row's
+            // own page, where a stale id is refused instead of
+            // re-targeted (`commands/backlink_edit.rs`). Registered
+            // here because the catalog generates them for every client,
+            // and this client's backlink rows call them
+            // (`capability_parity.rs` pins that).
+            backlink_row_op,
+            create_backlink_sibling,
             split_block,
             toggle_todo,
             toggle_quote,
@@ -516,6 +526,7 @@ pub fn run() {
             move_block_down,
             move_block_after,
             set_block_collapsed,
+            unfold_ancestors,
             paste_markdown_at,
             paste_block_after,
             paste_plain_at,
@@ -523,6 +534,7 @@ pub fn run() {
             copy_block_markdown,
             cut_block,
             copy_block_ref,
+            copy_block_embed,
             // Pages
             toggle_pin,
             // Undo / redo

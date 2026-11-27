@@ -127,6 +127,63 @@ mod tests {
     use super::*;
 
     #[test]
+    fn move_chords_resolve_and_letters_never_reach_insert() {
+        let cases = [
+            ("Cmd+Shift+Up", true),
+            ("Ctrl+Shift+Up", true),
+            ("Alt+Up", true),
+            ("Shift+k", true),
+            ("Cmd+Shift+Down", false),
+            ("Ctrl+Shift+Down", false),
+            ("Alt+Down", false),
+            ("Shift+j", false),
+        ];
+        for (chord, up) in cases {
+            let seq = ChordSequence::parse(chord).expect(chord);
+            let (normal, visual) = if up {
+                (Action::MoveBlockUp, Action::MoveVisualRangeUp)
+            } else {
+                (Action::MoveBlockDown, Action::MoveVisualRangeDown)
+            };
+            assert_eq!(lookup(Mode::Normal, &seq), Some(normal), "{chord} Normal");
+            assert_eq!(lookup(Mode::Visual, &seq), Some(visual), "{chord} Visual");
+            let letter = chord.starts_with("Shift+");
+            let insert = if letter { None } else { Some(normal) };
+            assert_eq!(lookup(Mode::Insert, &seq), insert, "{chord} Insert");
+        }
+        let moves = [
+            Action::MoveBlockUp,
+            Action::MoveBlockDown,
+            Action::MoveVisualRangeUp,
+            Action::MoveVisualRangeDown,
+        ];
+        for b in default_bindings() {
+            if moves.contains(&b.action) && matches!(b.mode, Mode::Insert | Mode::Global) {
+                assert!(
+                    b.chord.0.iter().all(|c| !matches!(c.key, Key::Char(_))),
+                    "a letter move chord would eat typing: {:?} in {:?}",
+                    b.chord,
+                    b.mode
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_first_normal_move_row_is_the_platform_chord() {
+        let first = |action| {
+            default_bindings()
+                .into_iter()
+                .find(|b| b.mode == Mode::Normal && b.action == action)
+                .map(|b| b.chord)
+        };
+        let up = ChordSequence::parse("Cmd+Shift+Up").expect("parse");
+        let down = ChordSequence::parse("Cmd+Shift+Down").expect("parse");
+        assert_eq!(first(Action::MoveBlockUp), Some(up));
+        assert_eq!(first(Action::MoveBlockDown), Some(down));
+    }
+
+    #[test]
     fn every_binding_has_a_description() {
         for b in default_bindings() {
             assert!(
@@ -267,6 +324,50 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn y_y_and_y_r_both_resolve_in_normal() {
+        // `y` is a prefix for two chords. Before `y y` was in the
+        // catalog, the desktop armed `y` waiting for `y r` and threw
+        // the second `y` away, so `yy` copied nothing.
+        let yy = ChordSequence::parse("y y").expect("parse");
+        let yr = ChordSequence::parse("y r").expect("parse");
+        assert_eq!(lookup(Mode::Normal, &yy), Some(Action::YankCurrentBlock));
+        assert_eq!(lookup(Mode::Normal, &yr), Some(Action::CopyBlockRef));
+    }
+
+    #[test]
+    fn the_first_yank_current_block_row_is_y_y() {
+        // The desktop palette labels an action with its first row.
+        let first = default_bindings()
+            .into_iter()
+            .find(|b| b.action == Action::YankCurrentBlock)
+            .map(|b| b.chord);
+        assert_eq!(first, ChordSequence::parse("y y"));
+    }
+
+    #[test]
+    fn p_pastes_the_clipboard_only_in_normal() {
+        // A letter in Insert would eat typing; in Visual `p` has no
+        // meaning yet, so it must not fall through to a paste.
+        let p = ChordSequence::parse("p").expect("parse");
+        assert_eq!(lookup(Mode::Normal, &p), Some(Action::PasteClipboard));
+        assert_eq!(lookup(Mode::Insert, &p), None);
+        assert_eq!(lookup(Mode::Visual, &p), None);
+    }
+
+    #[test]
+    fn visual_cmd_and_ctrl_c_yank_the_range() {
+        // Visual `Ctrl+C` used to fall through to the Global `Quit`
+        // row and close the window on Linux / Windows. Insert and
+        // Overlay still fall through, which is not asserted here as
+        // correct: the desktop closes the window there too.
+        let cmd_c = ChordSequence::parse("Cmd+c").expect("parse");
+        let ctrl_c = ChordSequence::parse("Ctrl+c").expect("parse");
+        assert_eq!(lookup(Mode::Visual, &cmd_c), Some(Action::YankRange));
+        assert_eq!(lookup(Mode::Visual, &ctrl_c), Some(Action::YankRange));
+        assert_eq!(lookup(Mode::Global, &ctrl_c), Some(Action::Quit));
     }
 
     #[test]

@@ -9,10 +9,12 @@ import {
   type PasteEditorUpdate,
   utf16OffsetToCharOffset,
 } from "@outl/shared/paste";
-import { readText as readClipboardText } from "@tauri-apps/plugin-clipboard-manager";
 
+import { moveOnce, setEditorOwnsHold } from "../lib/move-gate";
+import { readOsClipboard } from "../lib/os-clipboard";
+import { insertMoveFor } from "../lib/shortcuts";
 import { appState, setAppState } from "../lib/store";
-import type { BlockCallbacks } from "./block-callbacks";
+import type { EditorCallbacks } from "./block-callbacks";
 import { createBlockSuggest } from "./block-suggest";
 import {
   BlockSuggestPopup,
@@ -45,7 +47,18 @@ export function BlockEditor(props: {
    *  to decide whether leaving edit mode is a real change or a ghost op
    *  (#213). */
   wireText: () => string;
-  cb: BlockCallbacks;
+  /**
+   * Leave Insert without writing anything — Esc or blur on an unchanged
+   * draft, where there is no op to emit and the row still has to flip
+   * back to render mode (the "Esc didn't exit edit mode" bug).
+   *
+   * Optional because the outline's answer is the default, and it is the
+   * **only** thing in here that names where the editing identity lives.
+   * A backlink row's lives in `editingBacklink`, so a host editing one
+   * passes its own.
+   */
+  onLeave?: () => void;
+  cb: EditorCallbacks;
 }) {
   let textareaRef: HTMLTextAreaElement | undefined;
 
@@ -134,7 +147,8 @@ export function BlockEditor(props: {
     // block leaves the textarea visible with raw markdown showing
     // (`**bold**` instead of the rendered **bold**), which is the
     // "Esc didn't exit edit mode" bug.
-    setAppState("editingBlockId", null);
+    if (props.onLeave) props.onLeave();
+    else setAppState("editingBlockId", null);
   }
 
   async function handleKeydown(e: KeyboardEvent) {
@@ -147,25 +161,61 @@ export function BlockEditor(props: {
       e.shiftKey &&
       (e.key === "v" || e.key === "V")
     ) {
+      // A host that cannot route a paste to the workspace leaves the
+      // keystroke alone rather than eating it — see `EditorCallbacks`.
+      const route = props.cb.onPastePlain;
+      if (!route) return;
       e.preventDefault();
       const ta = textareaRef;
       if (!ta) return;
-      let clip = "";
+      let clip: string;
       try {
-        // Read via the Tauri clipboard plugin, NOT
-        // `navigator.clipboard.readText()`: the macOS WKWebview pops a
-        // native "Paste" permission button for a programmatic web-API
-        // read (outside a real paste gesture), which showed a "paste"
-        // prompt and inserted nothing. The plugin reads on the backend.
-        clip = await readClipboardText();
-      } catch {
-        return; // clipboard read denied / empty — nothing to paste
+        // `os-clipboard` owns the read (the plugin, never
+        // `navigator.clipboard`, which pops a native "Paste" button in
+        // the macOS WKWebview and inserts nothing). An empty clipboard
+        // is said on the status line rather than read as a dead chord.
+        clip = await readOsClipboard();
+      } catch (err) {
+        setAppState("lastError", err instanceof Error ? err.message : String(err));
+        return;
       }
-      if (!clip) return;
       const caretChars = utf16OffsetToCharOffset(ta.value, ta.selectionStart ?? 0);
-      applyPaste(
-        await props.cb.onPastePlain(props.blockId, caretChars, clip, ta.value),
-      );
+      applyPaste(await route(props.blockId, caretChars, clip, ta.value));
+      return;
+    }
+    // Move chord (catalog Insert rows). Above `suggest`: an open popup
+    // would otherwise take the arrow, and the chord means "move the
+    // block", not "pick the next item". `commit()` unmounts the popup
+    // with the textarea.
+    //
+    // Only the three calls below run outside `moveOnce`: they decide
+    // the keystroke's fate synchronously. Capturing the caret and
+    // writing `caretIntent` run inside it, or a repeat the gate drops
+    // would leave a stale intent for the next block that mounts.
+    // `stopImmediatePropagation` for the reason the Tab branch gives:
+    // `commit()` unmounts this textarea and the `window` dispatcher
+    // would resolve the chord against Normal and move a second time.
+    const move = insertMoveFor(e);
+    if (move) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (!e.repeat) setEditorOwnsHold(true);
+      // Read before the commit: a backlink row's editor unmounts with
+      // it, and `props.blockId` is a `<Show>` accessor that throws once
+      // its owner is gone.
+      const id = props.blockId;
+      await moveOnce(async () => {
+        const ta = textareaRef;
+        if (ta) {
+          setAppState(
+            "caretIntent",
+            utf16OffsetToCharOffset(ta.value, ta.selectionStart ?? ta.value.length),
+          );
+        }
+        await commit();
+        if (move === "up") await props.cb.onMoveUp(id);
+        else await props.cb.onMoveDown(id);
+      });
       return;
     }
     // An open autocomplete popup owns the arrows / Enter / Tab / Esc
@@ -376,6 +426,10 @@ export function BlockEditor(props: {
     // preserved), exactly like typing it — `onInput` keeps the draft in
     // sync. Cmd+Shift+V (paste without formatting) already splices raw.
     if (detectFence(ta.value)) return;
+    // Same early return for a host that cannot route the paste: the
+    // webview splices it literally and the text commits with the draft.
+    const route = props.cb.onPasteMarkdown;
+    if (!route) return;
     // "Paste with formatting" (Cmd+V). `choosePasteRoute` (shared with
     // mobile) decides between: rich (text/html converted to markdown so a
     // Slack/Docs/Notion paste keeps its **bold** + lists), structured
@@ -393,12 +447,7 @@ export function BlockEditor(props: {
       ta.selectionStart ?? 0,
     );
     applyPaste(
-      await props.cb.onPasteMarkdown(
-        props.blockId,
-        caretChars,
-        decision.text,
-        ta.value,
-      ),
+      await route(props.blockId, caretChars, decision.text, ta.value),
     );
   }
 

@@ -10,7 +10,7 @@
 //! `match key.code { … }`, and `outl-tui/src/input/chord_adapter.rs`
 //! exists to match *plugin* chords and nothing else. So the two
 //! halves can disagree about what a key does without anything failing
-//! to compile — and they do, on 22 chords, 6 of which mutate the
+//! to compile — and they do, on 20 chords, 6 of which mutate the
 //! user's content, the op log, or end the session.
 //!
 //! Root `CLAUDE.md` invariant 12 says a capability difference with no
@@ -162,23 +162,6 @@ const KNOWN_DIVERGENCES: &[Divergence] = &[
         note: "Writes a marker into the block text through the op log.",
     },
     Divergence {
-        chord: "Ctrl+Shift+Up",
-        mode: Mode::Normal,
-        catalog: Action::MoveBlockUp,
-        tui_does: "moves the *selection* up one block, not the block — `Up | Char('k')` is \
-              unguarded and catches the modifier",
-        harm: Harm::Different,
-        note: "The TUI reorders with `K` / `Alt+Up`.",
-    },
-    Divergence {
-        chord: "Ctrl+Shift+Down",
-        mode: Mode::Normal,
-        catalog: Action::MoveBlockDown,
-        tui_does: "moves the *selection* down one block, not the block",
-        harm: Harm::Different,
-        note: "The TUI reorders with `J` / `Alt+Down`.",
-    },
-    Divergence {
         chord: "Ctrl+k",
         mode: Mode::Normal,
         catalog: Action::OpenCommandPalette,
@@ -215,8 +198,8 @@ const KNOWN_DIVERGENCES: &[Divergence] = &[
         catalog: Action::PasteBlock,
         tui_does: "nothing — there is no `Char('v')` arm, only `Char('V')` for Visual",
         harm: Harm::Dead,
-        note: "The TUI pastes with `p` / `P` (OS clipboard), which the catalog does not \
-              bind at all.",
+        note: "The TUI pastes the OS clipboard with `p` (the catalog's `PasteClipboard`) \
+              and `P` (plain, TUI-only).",
     },
     Divergence {
         chord: "Esc",
@@ -305,6 +288,12 @@ const AGREED: &[(&str, Mode, Action)] = &[
     ("Ctrl+c", Mode::Global, Action::Quit),
     ("Ctrl+Enter", Mode::Normal, Action::ToggleTodo),
     ("Ctrl+t", Mode::Normal, Action::ToggleTodo),
+    ("Ctrl+Shift+Up", Mode::Normal, Action::MoveBlockUp),
+    ("Ctrl+Shift+Down", Mode::Normal, Action::MoveBlockDown),
+    ("Alt+Up", Mode::Normal, Action::MoveBlockUp),
+    ("Alt+Down", Mode::Normal, Action::MoveBlockDown),
+    ("Shift+k", Mode::Normal, Action::MoveBlockUp),
+    ("Shift+j", Mode::Normal, Action::MoveBlockDown),
     ("g x", Mode::Normal, Action::RunCodeBlock),
     ("t", Mode::Normal, Action::OpenToday),
     ("[", Mode::Normal, Action::PrevDay),
@@ -313,6 +302,9 @@ const AGREED: &[(&str, Mode, Action)] = &[
     ("g [", Mode::Normal, Action::OpenYesterday),
     ("g ]", Mode::Normal, Action::OpenTomorrow),
     ("g d", Mode::Normal, Action::DeletePage),
+    // Agreed by construction: the TUI's `g o` arm lands with the catalog row
+    // (`input/normal.rs`, `Focus::Backlink` only).
+    ("g o", Mode::Normal, Action::OpenBacklinkContext),
     ("g r", Mode::Normal, Action::InsertRemind),
     ("g Shift+r", Mode::Normal, Action::InsertRemindNag),
     ("g n", Mode::Normal, Action::OpenReminders),
@@ -343,6 +335,7 @@ const AGREED: &[(&str, Mode, Action)] = &[
     ("f", Mode::Normal, Action::FindCharForward),
     ("Shift+f", Mode::Normal, Action::FindCharBackward),
     ("~", Mode::Normal, Action::ToggleCharCase),
+    ("y y", Mode::Normal, Action::YankCurrentBlock),
     ("Shift+y", Mode::Normal, Action::YankCurrentBlock),
     ("e", Mode::Normal, Action::CursorWordEnd),
     ("*", Mode::Normal, Action::SearchWordForward),
@@ -362,6 +355,7 @@ const AGREED: &[(&str, Mode, Action)] = &[
     ("d d", Mode::Normal, Action::DeleteBlock),
     ("c", Mode::Normal, Action::ToggleCollapsed),
     ("y r", Mode::Normal, Action::CopyBlockRef),
+    ("p", Mode::Normal, Action::PasteClipboard),
     ("u", Mode::Normal, Action::Undo),
     ("Ctrl+r", Mode::Normal, Action::Redo),
 ];
@@ -408,7 +402,7 @@ fn the_divergence_list_has_not_silently_shrunk() {
     // one is a single keystroke. Pin the shape of the list.
     assert_eq!(
         KNOWN_DIVERGENCES.len(),
-        22,
+        20,
         "the known-divergence list changed size — if a divergence was genuinely \
          resolved, move the chord to AGREED and update this count in the same edit",
     );

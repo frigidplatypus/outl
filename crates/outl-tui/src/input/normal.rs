@@ -86,20 +86,20 @@ pub(crate) fn handle_normal_key(app: &mut App, key: KeyEvent) -> Result<bool> {
     //
     // `d` arms a one-shot "delete this page?" confirmation; the next
     // keystroke resolves it inside the same intercept — `y` / `Y`
-    // confirms, anything else cancels (and is swallowed, matching
-    // the `pending_input_op` contract).
-    if app.sidebar_focus.is_some() || app.pending_sidebar_delete.is_some() {
-        // Delete confirmation: takes priority over regular sidebar
-        // navigation so the user can't accidentally move the cursor
-        // while the "delete? y/n" prompt is up.
-        if app.pending_sidebar_delete.is_some() {
+    // confirms, anything else cancels (swallowed, matching the
+    // `pending_input_op` contract). `/merge` and a `/rename` onto a
+    // taken name arm the same slot with a different `PageAction`.
+    if app.sidebar_focus.is_some() || app.pending_page_action.is_some() {
+        // It takes priority over sidebar navigation so the user can't
+        // move the cursor while the prompt is up.
+        if app.pending_page_action.is_some() {
             match key.code {
                 KeyCode::Char('y' | 'Y') => {
-                    app.sidebar_confirm_delete()?;
+                    app.confirm_pending_page_action()?;
                     return Ok(false);
                 }
                 KeyCode::Esc | KeyCode::Char('n' | 'N') => {
-                    app.pending_sidebar_delete = None;
+                    app.pending_page_action = None;
                     app.status.clear();
                     return Ok(false);
                 }
@@ -107,7 +107,7 @@ pub(crate) fn handle_normal_key(app: &mut App, key: KeyEvent) -> Result<bool> {
                     // Swallow every other key — the prompt is modal.
                     // (Same posture as `pending_input_op`: cancel on
                     // any non-confirming input rather than routing it.)
-                    app.pending_sidebar_delete = None;
+                    app.pending_page_action = None;
                     app.status.clear();
                     return Ok(false);
                 }
@@ -278,6 +278,12 @@ pub(crate) fn handle_normal_key(app: &mut App, key: KeyEvent) -> Result<bool> {
                 // without opening the overlay. Converges via
                 // `Op::SnoozeRemind`, so the phone goes quiet too.
                 app.snooze_selected_block();
+                return Ok(false);
+            }
+            ('g', KeyCode::Char('o')) => {
+                // `g o` = open the backlink's page at its context.
+                // "go origin". Backlink panel only; elsewhere it says why.
+                app.open_backlink_context();
                 return Ok(false);
             }
             ('g', KeyCode::Char('n')) => {
@@ -494,9 +500,9 @@ pub(crate) fn handle_normal_key(app: &mut App, key: KeyEvent) -> Result<bool> {
         KeyCode::Char('*') => app.search_word_under_cursor(true)?,
         KeyCode::Char('#') => app.search_word_under_cursor(false)?,
         // Vertical navigation: blocks. `j`/`k` are vim conventions.
-        // Alt + arrows drag the current block (more discoverable than capital K/J).
-        KeyCode::Up if key.modifiers.contains(KeyModifiers::ALT) => app.move_block_up(),
-        KeyCode::Down if key.modifiers.contains(KeyModifiers::ALT) => app.move_block_down(),
+        // Alt / Ctrl+Shift + arrows drag the current block.
+        KeyCode::Up if super::is_move_chord(key.modifiers) => app.move_block_up(),
+        KeyCode::Down if super::is_move_chord(key.modifiers) => app.move_block_down(),
         KeyCode::Down | KeyCode::Char('j') => app.move_selection(1),
         KeyCode::Up | KeyCode::Char('k') => app.move_selection(-1),
         // Page-sized jumps. `viewport_height` is set by the renderer
@@ -577,122 +583,4 @@ pub(crate) fn handle_normal_key(app: &mut App, key: KeyEvent) -> Result<bool> {
         _ => {}
     }
     Ok(false)
-}
-
-#[cfg(test)]
-mod reminder_chord_tests {
-    //! Drift guard between the shared chord catalog and this file.
-    //!
-    //! The TUI dispatches Normal-mode keys through its own `match` here
-    //! rather than `outl_shortcuts::lookup`, so the catalog and the
-    //! match arms can disagree without anything failing to compile.
-    //! These tests pin the reminder chords on the catalog side; if
-    //! someone re-spells one there, this fails and points at the arm
-    //! that needs the same edit.
-    //!
-    //! They do not prove the arm *runs* (that needs a live `App` with a
-    //! workspace). They prove the two halves still agree on the
-    //! spelling, which is the half that silently rots.
-
-    use outl_shortcuts::{lookup, Action, Chord, ChordSequence, Key, Mode, Modifiers};
-
-    fn pair(a: char, b: char) -> ChordSequence {
-        ChordSequence::pair(Chord::ch(a), Chord::ch(b))
-    }
-
-    #[test]
-    fn g_r_still_means_insert_remind() {
-        assert_eq!(
-            lookup(Mode::Normal, &pair('g', 'r')),
-            Some(Action::InsertRemind),
-            "the `('g', Char('r'))` arm in handle_normal_key must match this"
-        );
-    }
-
-    #[test]
-    fn g_shift_r_still_means_the_nag_preset() {
-        let seq = ChordSequence::pair(Chord::ch('g'), Chord::new(Modifiers::SHIFT, Key::char('r')));
-        assert_eq!(
-            lookup(Mode::Normal, &seq),
-            Some(Action::InsertRemindNag),
-            "the `('g', Char('R'))` arm in handle_normal_key must match this"
-        );
-    }
-
-    #[test]
-    fn g_n_still_opens_the_reminders_overlay() {
-        assert_eq!(
-            lookup(Mode::Normal, &pair('g', 'n')),
-            Some(Action::OpenReminders),
-            "the `('g', Char('n'))` arm in handle_normal_key must match this"
-        );
-    }
-
-    #[test]
-    fn g_s_still_snoozes_the_selected_block() {
-        assert_eq!(
-            lookup(Mode::Normal, &pair('g', 's')),
-            Some(Action::SnoozeReminder),
-            "the `('g', Char('s'))` arm in handle_normal_key must match this"
-        );
-    }
-
-    #[test]
-    fn g_p_opens_the_property_editor() {
-        assert_eq!(
-            lookup(Mode::Normal, &pair('g', 'p')),
-            Some(Action::OpenProperties),
-            "the `('g', Char('p'))` arm in handle_normal_key must match this"
-        );
-    }
-
-    #[test]
-    fn g_shift_p_is_the_pin_toggle_that_g_p_displaced() {
-        // `g p` meant pin until the property editor took the
-        // spelling. If someone reverts one half of that move, the
-        // other half silently becomes unreachable — this is the test
-        // that notices.
-        let seq = ChordSequence::pair(Chord::ch('g'), Chord::new(Modifiers::SHIFT, Key::char('p')));
-        assert_eq!(
-            lookup(Mode::Normal, &seq),
-            Some(Action::TogglePin),
-            "the `('g', Char('P'))` arm in handle_normal_key must match this"
-        );
-    }
-
-    #[test]
-    fn g_shift_d_still_means_mark_done() {
-        // `g D` lands a block on DONE outright, distinct from `Ctrl+T`'s
-        // TODO → DOING → DONE cycle. Shifted so it can't be fat-fingered
-        // instead of `g d` (delete the page) — a near-miss between "finish
-        // this task" and "delete this whole page".
-        let seq = ChordSequence::pair(Chord::ch('g'), Chord::new(Modifiers::SHIFT, Key::char('d')));
-        assert_eq!(
-            lookup(Mode::Normal, &seq),
-            Some(Action::MarkDone),
-            "the `('g', Char('D'))` arm in handle_normal_key must match this"
-        );
-    }
-
-    #[test]
-    fn ctrl_p_is_still_the_quick_switcher_not_properties() {
-        // `g p` is a two-key chord; a bare `Ctrl+P` must keep opening
-        // the picker, which is the muscle memory most users have.
-        assert_eq!(
-            lookup(Mode::Normal, &ChordSequence::chord(Chord::ctrl('p'))),
-            Some(Action::OpenPicker)
-        );
-    }
-
-    #[test]
-    fn ctrl_r_is_still_redo_not_reminders() {
-        // The issue sketched `Ctrl+R` for the reminders overlay. It is
-        // Redo, and a terminal can't tell it from `Ctrl+Shift+R`, which
-        // is why the TUI took `g n` instead. If this ever flips, the
-        // user loses undo/redo to a list nobody asked to open.
-        assert_eq!(
-            lookup(Mode::Normal, &ChordSequence::chord(Chord::ctrl('r'))),
-            Some(Action::Redo)
-        );
-    }
 }

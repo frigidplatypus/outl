@@ -59,9 +59,9 @@ pub fn capability_support(cap: Capability) -> ClientSupport {
         //
         // Mobile's verdict was `Missing` while this client registered
         // `page_timeline` and mounted `HistorySheet.tsx` off the page
-        // properties sheet — a surface `outl-mobile/CLAUDE.md` lists
-        // under "Trust surfaces". The sentence sent a user who already
-        // had the feature to another device to go and find it.
+        // properties sheet, the surface `docs/mobile-internals.md` → "Trust
+        // surfaces" records. The sentence sent a user who already had
+        // the feature to another device to go and find it.
         //
         // Worth stating because it is the failure an exhaustive `match`
         // cannot catch: invariant 12 forces every client to *declare* a
@@ -78,21 +78,38 @@ pub fn capability_support(cap: Capability) -> ClientSupport {
             mobile: Full,
         },
 
-        // Desktop and mobile both call `rename_page` (sidebar row
-        // action and page header on the desktop, the page switcher's
-        // long-press sheet on mobile). The TUI has no rename surface;
-        // the terminal route is `outl page rename`, which is also how
-        // a terminal user renames onto a taken name (`--merge`).
+        // All three clients call `outl_actions::rename_page` and all
+        // three offer the merge when the name is taken: the desktop
+        // from the page title (click to edit it in place) or the
+        // sidebar row's `✎`, mobile from the page title (tap for a
+        // name sheet) or the page switcher's long-press sheet, the TUI
+        // from `/rename <new name>`
+        // (`commands::builtins::RenameCommand`), each turning
+        // `ActionError::PageExists` into its own confirmation.
+        // A journal is offered the door on none of them: its slug is
+        // its date, and reaching a backend refusal through the UI is
+        // the defect rather than the guard.
+        //
+        // `Full` on the TUI column although it has no chord and no
+        // clickable title, because `PageMerge` directly below reaches
+        // the *same* backend through the *same* mechanism — a slash
+        // command plus a `y/n` — and is `Full`. Two rows disagreeing
+        // about one fact (does a `/` command deliver a capability) is
+        // the drift this catalog exists to remove, and the lesser
+        // states say what a client cannot do, not which affordance it
+        // is reached by. The terminal route is also still
+        // `outl page rename --merge`.
         Capability::PageRename => ClientSupport {
-            tui: Missing(why::NO_TUI_PAGE_RENAME),
+            tui: Full,
             desktop: Full,
             mobile: Full,
         },
 
-        // Same two GUI surfaces as `PageRename`, started from the
+        // The same three surfaces as `PageRename`, started from the
         // merge side (a target picker and a mandatory confirm). The
         // TUI's `/merge <page>` (`commands::builtins::MergeCommand`,
-        // confirmed with y/n) runs the same `merge_pages`.
+        // confirmed with y/n) runs the same `merge_pages`, and shares
+        // that confirmation with the rename's collision path.
         Capability::PageMerge => ClientSupport {
             tui: Full,
             desktop: Full,
@@ -202,11 +219,6 @@ pub fn capability_support(cap: Capability) -> ClientSupport {
         // button order" freezes the row, "Reset button order" drops
         // the MFU counts. The other two clients have no soft-keyboard
         // bar for the setting to act on.
-        // Nobody has this yet. `outl trash list` / `outl trash restore`
-        // and the matching MCP tools shipped first because the primitives
-        // were already there (`doctor` walks the trash, restore is a
-        // `Move`); a surface in each client is the follow-up. Recorded
-        // here rather than discovered by a user hunting for a recycle bin.
         // All three read the grid through `outl_md::table`, so the
         // cells and the alignment cannot disagree. The desktop and
         // mobile hand them to `<table>` inside an `overflow-x-auto`
@@ -218,21 +230,23 @@ pub fn capability_support(cap: Capability) -> ClientSupport {
             desktop: Full,
             mobile: Full,
         },
-        // Desktop `TrashPanel.tsx` and the TUI's `/trash` overlay both
-        // read `outl_actions::trash::list` and restore through
-        // `trash::restore`, so neither decides for itself what can come
-        // back. Mobile registers the same two commands
-        // (`trash_commands!`) and has no sheet in front of them —
-        // which is exactly the distinction this catalog exists to
-        // record: a registered command is not a shipped capability.
+        // Desktop `TrashPanel.tsx`, mobile `TrashSheet.tsx` (from
+        // Settings and the palette's "Open trash") and the TUI's
+        // `/trash` overlay all read `outl_actions::trash::list` and
+        // restore through `trash::restore`, so no surface decides for
+        // itself what can come back. The two GUIs also share their
+        // restore rules through `@outl/shared/trust`.
         //
         // This row read `Missing` on all three, with a nudge telling a
         // TUI user to open a second terminal against a workspace their
-        // own client already holds locked (issue #287).
+        // own client already holds locked (issue #287). Mobile stayed
+        // `Missing` after that, with its two commands registered and no
+        // sheet in front of them: a registered command is not a shipped
+        // capability.
         Capability::Trash => ClientSupport {
             tui: Full,
             desktop: Full,
-            mobile: Missing(why::NO_MOBILE_TRASH_SHEET),
+            mobile: Full,
         },
         // Every client spawns `outl_actions::backup::spawn_auto_pass` at
         // startup — the TUI in `runtime::run_with_theme_override`, the
@@ -390,6 +404,97 @@ pub fn capability_support(cap: Capability) -> ClientSupport {
             desktop: Full,
             mobile: Full,
         },
+
+        // Direct backlink rows only; the namespace-mention rows stay
+        // read-only.
+        //
+        // **This row covers nine operations and a way to the source
+        // page.** The nine are the text edit, task state, delete,
+        // indent, outdent, move up / down and create a sibling below /
+        // above, each acting on the citing block on its *own* page, and
+        // all three clients perform every one of them. A one-tap
+        // "mark DONE" is deliberately **not** among them:
+        // `Action::MarkDone` owns that verdict and declares it
+        // `Missing` on mobile, whose long-press sheet draws eight rows
+        // and no mark-done. Claiming it here too would be two catalogs
+        // disagreeing about one operation — the thing this module's
+        // sibling rule forbids.
+        //
+        // Indent / outdent / move having no visible result on a GUI row
+        // is **not** what the TUI's lesser state is about: that cost is
+        // accepted on all three and written down under "Decisions made
+        // while writing this" in
+        // docs/superpowers/specs/2026-11-19-backlink-inline-edit-design.md
+        // rather than declared `Partial`.
+        //
+        // The TUI used to be `Partial` for the half it did not have:
+        // nothing in its backlinks panel opened the page a row's block
+        // lives on. `g o` (`Action::OpenBacklinkContext`) is that
+        // gesture now, tracked as `Capability::BacklinkOpenContext`
+        // below, so the row is `Full` on all three.
+        //
+        // This row is the warning at the top of this file, lived
+        // through: it read `Full` on all three for a stretch while no
+        // GUI client called `edit_backlink_block` at all, because the
+        // verdict was declared ahead of the clients that would make it
+        // true. The user found it by pressing the key. So it is worth
+        // saying where each third is now checked: the TUI's
+        // `commit_backlink_mutation` call sites, `outl-mobile`'s
+        // `capability_parity.rs` (which names all eight commands), and
+        // the desktop's `backlink-handlers.test.ts`. The desktop has no
+        // `capability_parity.rs` of its own — no capability does, which
+        // is its own gap and not this row's.
+        Capability::BacklinkInlineEdit => ClientSupport {
+            tui: Full,
+            desktop: Full,
+            mobile: Full,
+        },
+
+        // Opening the page a backlink row's block lives on, selected on
+        // the row's parent with the folds above it opened. The gesture
+        // differs per client (TUI `g o`, desktop click / `Enter` / `g o`
+        // on the breadcrumb, mobile tap on it) and the outcome does
+        // not, so `Full` on all three. `Action::OpenBacklinkContext` is
+        // the chord half and says `Missing` on mobile, which has none.
+        Capability::BacklinkOpenContext => ClientSupport {
+            tui: Full,
+            desktop: Full,
+            mobile: Full,
+        },
+
+        // The desktop's `/quote` row in the inline slash menu, which
+        // calls the `toggle_quote` command every Tauri client already
+        // registers. The TUI and mobile register or reach nothing: the
+        // terminal has no caller at all, and mobile's long-press sheet
+        // draws no quote row.
+        //
+        // This row is the one the catalog could not hold until a client
+        // reached it. `toggle_quote`'s body, its wrapper and its
+        // registration in **both** `generate_handler!`s have shipped for
+        // releases with no caller on any surface — and
+        // `docs/desktop-ux.md` plus `docs/mobile-ux.md` both described
+        // their client as routing through it, for months. An undeclared
+        // gap is what let two documents say that: there was nowhere a
+        // wrong answer would have been contradicted.
+        //
+        // Declaring it needed a client, not just a verdict.
+        // `no_capability_is_out_of_reach_on_every_client` rejects a row
+        // no client reaches, and `CLI_ONLY` is not the exemption for
+        // this one — there is no `outl` subcommand and no `outl_*` MCP
+        // tool that toggles a quote either, so the row would have been a
+        // false reason rather than a recorded gap.
+        //
+        // The lesser states are `Missing`, not `NotApplicable`: a
+        // terminal and a phone can both hold a quoted block and both
+        // render one, so the question is not meaningless there the way
+        // `ToolbarOrderLock` is on a client with no soft keyboard. What
+        // is absent is the gesture, and `why::TYPE_THE_QUOTE_MARKER`
+        // names the two characters that stand in for it.
+        Capability::BlockquoteToggle => ClientSupport {
+            tui: Missing(why::TYPE_THE_QUOTE_MARKER),
+            desktop: Full,
+            mobile: Missing(why::TYPE_THE_QUOTE_MARKER),
+        },
     }
 }
 
@@ -418,109 +523,4 @@ pub(crate) fn capability_parity_table_markdown() -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::support::Client;
-
-    #[test]
-    fn the_desktop_has_a_task_list() {
-        assert!(matches!(
-            capability_support(Capability::TaskList).desktop,
-            Support::Full
-        ));
-    }
-
-    #[test]
-    fn every_client_declares_support_for_every_capability() {
-        // The `match` in `capability_support` is exhaustive, so this
-        // cannot fail for a missing arm — it fails for a missing
-        // *variant* in `Capability::ALL`, which would silently shrink
-        // every other test in this module and the parity table with
-        // it. Mirrors `support`'s `every_client_declares_support_for_every_action`.
-        for cap in Capability::ALL {
-            let s = capability_support(*cap);
-            for client in Client::ALL {
-                let _ = s.get(client);
-            }
-        }
-        assert_eq!(Capability::ALL.len(), 24, "Capability::ALL changed size");
-    }
-
-    #[test]
-    fn every_degraded_capability_explains_itself() {
-        for cap in Capability::ALL {
-            let s = capability_support(*cap);
-            for client in Client::ALL {
-                let why = match s.get(client) {
-                    Support::Full => continue,
-                    Support::Native(w)
-                    | Support::Partial(w)
-                    | Support::Missing(w)
-                    | Support::NotApplicable(w) => w,
-                };
-                assert!(
-                    !why.trim().is_empty(),
-                    "{cap:?} on {client:?} has an empty reason",
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn capability_nudges_are_written_for_the_user_not_the_developer() {
-        // Reuses `support`'s DEV_WORDS list rather than copying it —
-        // a second, drifting list of banned words would be its own
-        // instance of the problem this whole RFC is about.
-        for cap in Capability::ALL {
-            let s = capability_support(*cap);
-            for client in Client::ALL {
-                let Some(why) = s.get(client).nudge() else {
-                    continue;
-                };
-                let lower = why.to_lowercase();
-                for bad in crate::support::DEV_WORDS {
-                    assert!(
-                        !lower.contains(bad),
-                        "nudge for {cap:?} on {client:?} says {bad:?} — \
-                         write what the user can do instead: {why:?}",
-                    );
-                }
-                assert!(
-                    why.len() > 20,
-                    "nudge for {cap:?} on {client:?} is too terse to help: {why:?}",
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn no_capability_is_out_of_reach_on_every_client() {
-        for cap in Capability::ALL {
-            if CLI_ONLY.iter().any(|(declared, _)| declared == cap) {
-                continue;
-            }
-            let s = capability_support(*cap);
-            assert!(
-                Client::ALL.iter().any(|c| s.get(*c).is_reachable()),
-                "{cap:?} is unreachable on every client — if that is deliberate because \
-                 its only surface is the CLI, add it to CLI_ONLY with the reason",
-            );
-        }
-    }
-
-    #[test]
-    fn a_cli_only_capability_is_declared_with_a_reason_and_really_unreachable() {
-        for (cap, reason) in CLI_ONLY {
-            assert!(
-                reason.len() > 20,
-                "{cap:?} is exempted from the reachability rule without a real reason",
-            );
-            let s = capability_support(*cap);
-            assert!(
-                !Client::ALL.iter().any(|c| s.get(*c).is_reachable()),
-                "{cap:?} is on CLI_ONLY but a client reaches it — drop the row, or the \
-                 exemption starts hiding a real gap",
-            );
-        }
-    }
-}
+mod tests;

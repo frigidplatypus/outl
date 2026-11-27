@@ -66,6 +66,35 @@ macro_rules! block_commands {
                 -> ::std::result::Result<$crate::state::PageView, String>
                 => $crate::commands::block::edit_block;
 
+            /// Replace the text of a block cited by a backlink row, on
+            /// the page it lives on. Refuses a stale id and a page ahead
+            /// of its log instead of re-targeting — see the shared body
+            /// for why that is a second command and not a flag.
+            fn edit_backlink_block(page_id: String, id: String, text: String)
+                -> ::std::result::Result<$crate::state::PageView, String>
+                => $crate::commands::backlink_edit::edit_backlink_block;
+
+            /// Run a structural or task-state mutation on the block a
+            /// backlink row shows, on its own page. The `block.rs` twins
+            /// of these may re-target a stale id; this one refuses it in
+            /// the catalog's own words, for every gesture at once.
+            fn backlink_row_op(
+                page_id: String,
+                id: String,
+                op: $crate::commands::backlink_edit::BacklinkRowOp,
+            ) -> ::std::result::Result<$crate::state::PageView, String>
+                => $crate::commands::backlink_edit::backlink_row_op;
+
+            /// Create an empty sibling beside a backlink row's block, on
+            /// its own page. Never `create_block`, whose append fallback
+            /// is documented for the open page only.
+            fn create_backlink_sibling(
+                page_id: String,
+                id: String,
+                side: $crate::commands::backlink_edit::BacklinkSide,
+            ) -> ::std::result::Result<$crate::state::CreateBlockReply, String>
+                => $crate::commands::backlink_edit::create_backlink_sibling;
+
             /// Split a block at `char_offset`, returning the new block's id.
             fn split_block(page_id: String, id: String, char_offset: u32)
                 -> ::std::result::Result<$crate::state::CreateBlockReply, String>
@@ -117,10 +146,15 @@ macro_rules! block_commands {
                 -> ::std::result::Result<String, String>
                 => $crate::commands::block::copy_block_markdown;
 
-            /// Paste a markdown subtree after `after_id`.
-            fn paste_block_after(page_id: String, after_id: String, text: String)
-                -> ::std::result::Result<$crate::state::PageView, String>
-                => $crate::commands::block::paste_block_after;
+            /// Paste a markdown subtree next to a selected block: under
+            /// `parent_id`, else after `after_id`, else at the page end.
+            fn paste_block_after(
+                page_id: String,
+                after_id: Option<String>,
+                parent_id: Option<String>,
+                text: String,
+            ) -> ::std::result::Result<$crate::state::PasteReply, String>
+                => $crate::commands::paste::paste_block_after;
 
             /// Delete a block and return its markdown, so the caller can
             /// hold it in a block clipboard.
@@ -134,6 +168,12 @@ macro_rules! block_commands {
                 -> ::std::result::Result<$crate::state::PageView, String>
                 => $crate::commands::block::set_block_collapsed;
 
+            /// Open every folded ancestor between a block and its page
+            /// (a write only for the blocks actually folded).
+            fn unfold_ancestors(page_id: String, id: String)
+                -> ::std::result::Result<$crate::state::PageView, String>
+                => $crate::commands::block::unfold_ancestors;
+
             /// Paste markdown into a block at `caret`, splitting as needed.
             fn paste_markdown_at(
                 page_id: String,
@@ -141,7 +181,7 @@ macro_rules! block_commands {
                 caret: u32,
                 text: String,
             ) -> ::std::result::Result<$crate::state::PasteReply, String>
-                => $crate::commands::block::paste_markdown_at;
+                => $crate::commands::paste::paste_markdown_at;
 
             /// Paste plain text into a block at `caret`, no outline parsing.
             fn paste_plain_at(
@@ -150,7 +190,7 @@ macro_rules! block_commands {
                 caret: u32,
                 text: String,
             ) -> ::std::result::Result<$crate::state::PasteReply, String>
-                => $crate::commands::block::paste_plain_at;
+                => $crate::commands::paste::paste_plain_at;
 
             /// Render several blocks' subtrees as one markdown string.
             fn copy_markdown(block_ids: Vec<String>)
@@ -162,6 +202,13 @@ macro_rules! block_commands {
             async fn copy_block_ref(id: String)
                 -> ::std::result::Result<String, String>
                 => $crate::commands::block::copy_block_ref;
+
+            /// The `!((block-embed))` spelling of the same handle —
+            /// the GUI's half of the TUI's `/refer-embed`. Same index
+            /// build, so async for the same reason.
+            async fn copy_block_embed(id: String)
+                -> ::std::result::Result<String, String>
+                => $crate::commands::block::copy_block_embed;
         }
     };
 }

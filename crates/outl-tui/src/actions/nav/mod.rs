@@ -18,11 +18,14 @@
 //! | `selection`     | Moving the selection block to block, across the backlink zone   |
 //! | `cursor`        | Moving the caret inside the selected block's text               |
 //! | `backlinks`     | The backlink index: accessors, background build, sort order     |
+//! | `backlink_context` | `g o`: open a backlink's page at the block above it    |
 //! | `search`        | `*` / `#` — search the word under the cursor                    |
 
 use crate::state::{App, Mode, View};
 use std::path::PathBuf;
 
+mod backlink_context;
+mod backlink_nodes;
 mod backlinks;
 mod cursor;
 mod open;
@@ -79,5 +82,15 @@ impl App {
             .and_then(|s| s.to_str())
             .unwrap_or("")
             .to_string()
+    }
+
+    /// Is `page` the view the user is looking at?
+    ///
+    /// Every cross-page write asks it, for the same reason: a notice
+    /// about the page on screen belongs on its banner, and a reload is
+    /// only owed to an AST that is actually being rendered. Two copies
+    /// of this could disagree about which page that is.
+    pub(crate) fn page_is_open(&self, page: outl_core::id::NodeId) -> bool {
+        outl_actions::find_by_slug(&self.workspace, &self.current_slug()) == Some(page)
     }
 }

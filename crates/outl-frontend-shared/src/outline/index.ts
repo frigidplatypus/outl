@@ -34,6 +34,14 @@ const BLOCK_REF_KINDS: ReadonlySet<InlineToken["kind"]> = new Set([
 
 export { collectPageEmbedNames, pageEmbedOnlyName } from "./page-embed";
 
+// One block move in flight at a time, for a held chord.
+export { createMoveGate } from "./move-gate";
+
+// Where "open the page at that block" lands, and whether a fold is in
+// the way. Pure walks; the unfold itself is the backend's.
+export { keepOpenedNotices, landingTarget, needsUnfold, type Landing } from "./reveal";
+export { rangeMoveTargets } from "./range-move";
+
 /**
  * Reconstruct the wire-format text of a block (TODO/DONE prefix
  * reattached). The API splits the TODO state out of `text` so the

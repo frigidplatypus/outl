@@ -11,21 +11,6 @@
 //! writes its own sentence is a second copy of the fact (root
 //! `CLAUDE.md` invariant 12).
 
-/// Mobile is the one client left without a trash surface: the
-/// `list_trash` / `restore_trash_entry` commands are registered there
-/// (`trash_commands!`), and no sheet calls them yet.
-///
-/// It does **not** name `outl trash list`, the way this string did
-/// while all three clients lacked the surface. There is no `outl`
-/// binary on iOS, so telling a phone user to run a command is telling
-/// them nothing — the honest route is the computer that shares the
-/// workspace. Same reason `aheadOfLogNotice` splits its last sentence
-/// by client.
-pub const NO_MOBILE_TRASH_SHEET: &str =
-    "Restoring a deleted block isn't on the phone yet — open this workspace on your computer \
-     and use the trash there. Nothing is lost in the meantime: a delete here is never \
-     permanent.";
-
 /// Snapshots fork the `git` binary (`outl_actions::backup`), and a
 /// phone has no `git` on `PATH` — an App Store app cannot exec one
 /// either. So mobile spawns the same pass every client does and that
@@ -51,15 +36,6 @@ pub const TUI_TABLE_NO_SCROLL: &str =
     "A table wider than the pane wraps instead of scrolling sideways — every row is still \
      there, the columns just stop lining up. Widen the terminal, or open the page in the \
      desktop app.";
-
-/// The TUI has no rename surface. `outl page rename` does the same
-/// thing from a terminal (`outl_actions::rename_page`, links
-/// rewritten), and the MCP tool `outl_page_rename` is the same route
-/// for an agent. Onto a name another page owns it refuses unless
-/// given `--merge`.
-pub const NO_TUI_PAGE_RENAME: &str =
-    "Renaming a page isn't in the TUI yet. Run `outl page rename <old> <new>` from a \
-     terminal, or rename it in the desktop or mobile app. Links to the page follow the new name.";
 
 /// The TUI has no marketplace UI at all — installing an
 /// unlisted or registry plugin from inside the terminal client
@@ -124,7 +100,7 @@ pub const NO_TUI_PAIRING: &str = "Pairing a new device isn't in the TUI — run 
 /// one more keystroke, so the nudge names it rather than
 /// apologising.
 pub const NO_BANNER_ACTIONS: &str =
-    "Reminder banners can't carry buttons here — open the reminders list (Ctrl+R in the \
+    "Reminder banners can't carry buttons here — open the reminders list (g n in the \
      TUI, Cmd/Ctrl+Shift+R on desktop) to snooze or tick off what came due.";
 
 /// `outl capture` is a terminal command, so the TUI user already
@@ -243,6 +219,25 @@ pub const NO_SLASH_MENU_ON_THE_PHONE: &str =
     "Typing `/` doesn't open a command list on the phone yet — plugin commands are behind the \
      plugins button in the top bar, and templates are under \"Insert template\" when you \
      long-press a block.";
+
+/// One string for two clients, because the route out is identical and
+/// client-agnostic: `"> "` at the front of the block is a quote
+/// everywhere, and it is the same text `toggle_quote` writes.
+///
+/// So it names no client and no command of its own. A per-client
+/// sentence here would be two copies of one fact, and the fact is a
+/// markdown convention rather than a surface — `docs/client-editing.md`
+/// is its owner, not this catalog.
+///
+/// It does not mention the desktop's `/quote`. The nudge is read by
+/// someone already holding a block they want quoted, and a sentence
+/// that sends them to another device to type two characters they can
+/// type here is worse than the gap: the same reason
+/// the retired mobile trash nudge dropped its `outl trash list` clause.
+pub const TYPE_THE_QUOTE_MARKER: &str =
+    "There's no one-gesture blockquote here yet. Type `> ` at the front of a block to quote \
+     it, and delete those two characters to unquote it. On a task block it goes after the \
+     marker rather than before it, which is what keeps the checkbox.";
 
 pub const DESKTOP_HOSTS_ONLY: &str =
     "The desktop can host a pairing (show the QR / ticket) but has no camera to scan one — \

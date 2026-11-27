@@ -11,7 +11,7 @@
 
 /// The desktop has no character cursor inside a block, so every
 /// vim op that addresses a column has nowhere to land.
-/// See RFC 0070 and `outl-desktop/CLAUDE.md` → "Vim parity".
+/// See RFC 0070 and `docs/desktop-keybindings.md` → "Vim parity".
 pub const NO_CHAR_CURSOR: &str =
     "This vim op needs a character cursor inside the block, which only the TUI has. \
      Edit the block and use the arrow keys, or run it from the TUI.";
@@ -58,6 +58,17 @@ pub const NO_MOBILE_LINK: &str =
 pub const TUI_NO_CAPTURE: &str =
     "The terminal has no capture box yet; open today's journal and add a block.";
 
+/// Mobile has no selected block to paste after: the system paste
+/// lands wherever the caret is, inside the block being edited.
+pub const MOBILE_PASTE_AT_CARET: &str =
+    "Mobile pastes at the caret, not after a selected block — tap a block, then use the \
+     system paste.";
+
 /// `export_markdown` is wired to the GUI clients only.
 pub const TUI_NO_EXPORT: &str =
     "Export isn't in the terminal yet; the workspace `.md` files are already plain Markdown.";
+
+/// Mobile has no chords, so opening a backlink's page at its context is
+/// the tap on the breadcrumb line above the row, not a key.
+pub const TAP_BREADCRUMB: &str =
+    "Tap the breadcrumb above the backlink row to open its page at that block.";

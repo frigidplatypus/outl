@@ -223,9 +223,9 @@ export interface PageMeta {
 /**
  * One ancestor step in a backlink's breadcrumb. Dimmed context, and
  * *dimmed* is a styling rule rather than a parsing one: the trail is
- * rendered from `tokens` like any other block (`<CrumbTrail />`) and
- * stays inert — nothing in it opens a page. `text` already has the
- * `TODO `/`DONE ` prefix stripped and is what a `title=` tooltip reads.
+ * rendered from `tokens` (`<CrumbTrail />`). Clients open the source
+ * page at `ancestors.at(-1).id`, the parent. `text` has the `TODO `/
+ * `DONE ` prefix stripped and is what a `title=` tooltip reads.
  * Mirrors `outl_actions::BacklinkCrumb`. (`FocusCrumb` in
  * `@outl/shared/outline` is a near-twin but a distinct concept — zoom
  * vs. backlink — and carries no tokens.)
@@ -250,16 +250,16 @@ export interface Backlink {
    */
   ancestors: BacklinkCrumb[];
   /**
-   * Source block as a self-contained outline subtree (text, tokens,
-   * children, properties). Mirrors what `read_page_view_with_workspace`
-   * would return for the same block. Clients read
-   * `source_block.tokens` for the inline markdown; the raw text
-   * lives at `source_block.text` if a caller ever needs it.
+   * Source block as an outline subtree (text, tokens, children,
+   * properties). Clients read `source_block.tokens` for the markdown.
    *
-   * Note: the Rust `Backlink` struct also carries `block_text` for
-   * the CLI/MCP JSON envelope. It's intentionally omitted from this
-   * TS interface because no client reads it — Tauri still ships the
-   * field over the wire; JS just ignores it.
+   * **`children` is filled for a direct backlink, empty for a
+   * namespace row**, capped at 4 levels (`SUBTREE_MAX_DEPTH`), always
+   * drawn expanded. A child's id can be transient; the cross-page
+   * commands refuse it. Walk them with `flattenBacklinkRows`.
+   *
+   * The Rust `block_text` (CLI/MCP envelope) is omitted: no client
+   * reads it.
    */
   source_block: BlockNode;
   /**

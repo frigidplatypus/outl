@@ -6,7 +6,7 @@
 | **Issue** | [#44](https://github.com/outlmd/outl/issues/44), [#114](https://github.com/outlmd/outl/issues/114) |
 | **PR** | — |
 | **Date** | 2026-08-06 |
-| **Reference doc** | [paste.md](../paste.md), [clients.md § Copy and paste](../clients.md#copy-and-paste) |
+| **Reference doc** | [paste.md](../paste.md), [client-editing.md § Copy and paste](../client-editing.md#copy-and-paste) |
 | **Invariant** | root `CLAUDE.md` invariant 1 (every pasted block arrives as an `Op`), invariant 7 (block properties converge as `Op::SetProp`) |
 | **Guarded by** | `roundtrips_through_paste_with_properties`, `roundtrips_todo_done_and_quote_markers` (`crates/outl-actions/src/clipboard.rs`), `paste_user_prompt_fixture` (`crates/outl-actions/src/paste/tests.rs`) |
 
@@ -118,6 +118,9 @@ Reusing it would silently drop every `key:: value` from the clipboard, which is 
 So a user who selects ten blocks can get nine on the clipboard, with the tenth's properties simplified, and nothing says so.
 The dangerous sequence is copy → delete → paste: the clipboard was the only remaining copy, and it is the reduced one.
 This is a known gap, not a solved problem — see Scope.
+
+> **Update 2026-11-25.** `text_properties_of` is gone: `copy_markdown` now shares one projection with `render_block_md`, so `PageRef` / `Tag` properties survive a copy.
+> Only `List`-shaped properties, which the dialect has no syntax for, are still dropped.
 
 **Paste-in is deliberately destructive, and that direction has no undo outside outl.**
 `normalize_external_syntax` strips unknown `{{…}}` tokens and drops Roam block refs, because there is no mapping from a Roam UID to an outl handle.

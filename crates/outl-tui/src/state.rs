@@ -10,6 +10,7 @@
 //! reads or writes these types, but nothing outside `outl-tui` should.
 
 use crate::edit_buffer::EditBuffer;
+use crate::pending_page_action::PendingPageAction;
 use crate::theme::Theme;
 use chrono::NaiveDate;
 use outl_core::hlc::HlcGenerator;
@@ -25,7 +26,7 @@ use std::time::{Instant, SystemTime};
 pub(crate) const HELP_HINT_NORMAL: &str =
     "i edit  o new  c fold  Enter open ref  K/J move  C-T TODO  u undo  ? help  q";
 pub(crate) const HELP_HINT_INSERT: &str =
-    "Esc commit  Enter new block  Ctrl+T TODO  Tab indent  Shift-Tab outdent";
+    "Esc commit  Enter new block  Ctrl+T TODO  Tab indent  Shift-Tab outdent  Alt+↑/↓ move";
 pub(crate) const HELP_HINT_VISUAL: &str =
     "j/k extend  d/x delete  y yank  Tab indent  S-Tab outdent  Esc cancel";
 
@@ -38,17 +39,17 @@ pub(crate) const MAX_HISTORY: usize = 200;
 ///
 /// `CurrentPage` is the historical path: mutate `App.page` and save
 /// through `current_path()`. `SourcePage` is the cross-page route used
-/// when the user edits a backlink in place — the buffer commits
-/// directly into the source page's `.md` without changing `App.view`.
+/// when the user edits a backlink in place — the buffer commits as an
+/// op on the citing block, keyed by id, leaving `App.view` alone.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum EditTarget {
     CurrentPage,
     SourcePage {
-        path: PathBuf,
-        /// Working copy of the source page's AST. Mutated by the
-        /// buffer commit, then written back to `path` via
-        /// `App::save_page`.
-        page: ParsedPage,
+        /// Root of the page the citing block lives on.
+        page: NodeId,
+        /// The citing block itself, which is the whole cursor here —
+        /// see `actions::block::backlink_target`.
+        block: NodeId,
     },
 }
 
@@ -60,9 +61,9 @@ pub(crate) enum EditTarget {
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Mode {
     Normal,
-    /// Editing the block at `path`. `block_path` is interpreted
-    /// against `App.page` when `target == CurrentPage`, otherwise
-    /// against `target.page` (the loaded source AST).
+    /// Editing the block at `block_path`, interpreted against
+    /// `App.page`. A `SourcePage` target carries the block's id
+    /// instead, so `block_path` is unused on that route.
     Insert {
         target: EditTarget,
         block_path: Vec<usize>,
@@ -118,20 +119,6 @@ pub(crate) enum SidebarSection {
     Recent,
 }
 
-/// A page action awaiting `y` confirmation: delete (sidebar `d`, the
-/// `g d` chord) or, when `merge_into` is set, merge `slug` into that
-/// page (`/merge`).
-///
-/// Arming resolves the slug + title once, so a peer-driven page list
-/// change between arm and confirm cannot act on the wrong page. `y` /
-/// `Y` confirms, any other key cancels.
-#[derive(Debug, Clone)]
-pub(crate) struct PendingSidebarDelete {
-    pub(crate) slug: String,
-    pub(crate) title: String,
-    pub(crate) merge_into: Option<String>,
-}
-
 /// Where the cursor lives — inside the current page's outline (default)
 /// or inside the inline backlinks section below it.
 ///
@@ -142,18 +129,18 @@ pub(crate) struct PendingSidebarDelete {
 /// touch ~40 call sites for a feature that's really a different mode
 /// with a different commit target.
 ///
-/// `Focus::Backlink { idx, sub_path }`:
-/// - `idx` indexes `app.backlinks_for_current()` (the workspace-driven
-///   list produced by `outl_actions::backlinks_for_page`).
-/// - `sub_path` is a DFS path *inside* `Backlink.source_block` — empty
-///   means the source block itself; `[0]` its first child; etc.
+/// `Focus::Backlink { idx, node }`: `idx` indexes
+/// `app.backlinks_for_current()`; `node` is a descendant of that row's
+/// citing block (`None` = the block itself), read from
+/// [`App::backlink_subtree`] and held as an id, since paths go stale on
+/// refetch. A stale `idx` or missing `node` falls back, never panics.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) enum Focus {
     #[default]
     Outline,
     Backlink {
         idx: usize,
-        sub_path: Vec<usize>,
+        node: Option<outl_core::id::NodeId>,
     },
 }
 
@@ -680,13 +667,13 @@ pub(crate) struct App {
     /// `&self`; the worker's result is swapped in from
     /// [`App::poll_backlink_index_updates`].
     pub(crate) backlink_index: std::cell::RefCell<Option<outl_actions::BacklinkIndex>>,
-    /// Nested-pages rows, memoised and keyed by slug so navigating
-    /// invalidates it for free; every workspace change drops it via
-    /// `App::invalidate_namespace_children`. Deriving them costs two
-    /// full-workspace scans and the render path runs every frame — see
-    /// `App::namespace_children_for_current` for the cost.
+    /// Nested-pages rows, memoised by slug; every workspace change drops
+    /// them via `App::invalidate_namespace_children`. The derivation is
+    /// two full-workspace scans: see `App::namespace_children_for_current`.
     pub(crate) namespace_children:
         std::cell::RefCell<Option<(String, Vec<outl_actions::NamespaceChild>)>>,
+    /// The backlinks panel's memoised lines; see `view::backlinks::memo`.
+    pub(crate) panel_memo: crate::view::backlinks::PanelMemo,
     /// Receiver for an in-flight background backlink-index build (see
     /// [`App::spawn_backlink_index_rebuild`]). `Some` while a worker is
     /// running; drained by [`App::poll_backlink_index_updates`].
@@ -771,13 +758,16 @@ pub(crate) struct App {
     /// Only meaningful when `sidebar_focus.is_some()`.
     pub(crate) sidebar_cursor: usize,
 
-    /// A pending "delete this page?" confirmation armed by pressing
-    /// `d` on a focused Pinned / Recent sidebar row. The next keystroke
-    /// resolves it: `y` / `Y` confirms and runs `page::delete`; any
-    /// other key cancels (and is swallowed, matching the
-    /// `pending_input_op` contract). The status line renders the
-    /// prompt while this is `Some`.
-    pub(crate) pending_sidebar_delete: Option<PendingSidebarDelete>,
+    /// A page action awaiting its `y`: the page delete (sidebar `d`,
+    /// the `g d` chord), `/merge <page>`, or the name collision
+    /// `/rename <new name>` ran into. The next keystroke resolves it:
+    /// `y` / `Y` confirms, any other key cancels (and is swallowed,
+    /// matching the `pending_input_op` contract). The status line
+    /// renders the prompt while this is `Some`.
+    ///
+    /// One slot for all three on purpose — see
+    /// [`crate::pending_page_action`].
+    pub(crate) pending_page_action: Option<PendingPageAction>,
 
     /// LRU of recently-opened paths. Newest first; bounded to a small
     /// window so the sidebar's `Recent` section stays scannable.

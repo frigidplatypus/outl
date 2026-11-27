@@ -35,10 +35,10 @@ import {
   searchEmojis,
   searchPages,
   searchPersons,
-  setBacklinksOrder,
   setBlockCollapsed,
   splitBlock,
   undoPage,
+  unfoldAncestors,
 } from "@outl/shared/api/commands";
 import { utf16OffsetToCharOffset } from "@outl/shared/paste";
 import { isAssetLink } from "@outl/shared/links";
@@ -84,9 +84,12 @@ import { dispatchToolbarAction as dispatch } from "./Journal.toolbar-dispatch";
 import { Calendar } from "./Calendar";
 import { KeyboardAccessory } from "./KeyboardAccessory";
 import { DevicesSheet } from "./DevicesSheet";
+import { TrashSheet } from "./TrashSheet";
 import { RemindersSheet } from "./RemindersSheet";
 import { RemindSheet } from "./RemindSheet";
 import { createRemindAuthoring } from "./Journal.remind";
+import { backlinkToast, createBacklinkCard } from "./Journal.backlinks";
+import { createBacklinkLanding } from "./Journal.landing";
 import { GuideSheet } from "./GuideSheet";
 import { SettingsSheet } from "./SettingsSheet";
 import { JournalDeleteDialogs } from "./JournalDeleteDialogs";
@@ -112,9 +115,7 @@ import { createSelectionOps } from "./Journal.selection-ops";
 import {
   type DeepLinkNavigate,
   type JournalListenerDeps,
-  listenForDeepLink,
-  listenForFileDrop,
-  listenForWorkspaceReady,
+  installJournalListeners,
   navigateDeepLink,
 } from "./Journal.listeners";
 import { installForegroundRefresh } from "@outl/shared/capture";
@@ -135,6 +136,8 @@ import {
   type PropertyScope,
 } from "./PropertiesSheet";
 import { Toast } from "./Toast";
+import { createJournalToast } from "./Journal.toast";
+import { PageRenameOverlays, createPageRename } from "./Journal.rename";
 import { BottomBar, type BottomTab } from "./BottomBar";
 import { WeekStrip } from "./WeekStrip";
 import { TasksSheet } from "./TasksSheet";
@@ -187,15 +190,14 @@ export function Journal() {
   // page change (see `applyView`).
   const [focusBlockId, setFocusBlockId] = createSignal<string | null>(null);
   const [draft, setDraft] = createSignal("");
-  const [error, setError] = createSignal<string | null>(null);
-  // Optional retry handler tied to the most recent error. When set,
-  // the toast pins (no auto-dismiss) and shows a "Retry" button. We
-  // store it alongside `error` so callers can offer the affordance
-  // without plumbing it through every async helper.
-  const [errorRetry, setErrorRetry] = createSignal<(() => void) | null>(null);
+  // Message, tone and retry for the one `<Toast>`: `./Journal.toast` is
+  // the only place that decides which tone a message gets.
+  const { error, setError, errorRetry, setErrorRetry, toastTone, notify, dismissToast } =
+    createJournalToast();
   const [switcherOpen, setSwitcherOpen] = createSignal(false);
   const [calendarOpen, setCalendarOpen] = createSignal(false);
   const [devicesOpen, setDevicesOpen] = createSignal(false);
+  const [trashOpen, setTrashOpen] = createSignal(false);
   const [remindersOpen, setRemindersOpen] = createSignal(false);
   const [pluginsOpen, setPluginsOpen] = createSignal(false);
   const [settingsOpen, setSettingsOpen] = createSignal(false);
@@ -205,6 +207,15 @@ export function Journal() {
     pageId,
     applyView: (v) => applyView(v),
     onError: (m) => setError(m),
+  });
+  // The backlinks card's writes: its direction, and the re-ask after a
+  // commit through one of its rows. See `./Journal.backlinks`.
+  const backlinkCard = createBacklinkCard({
+    view,
+    order: () => backlinks()?.backlinks_order ?? "newest",
+    mutate: mutateBacklinks,
+    applyView: (v) => applyView(v),
+    ...backlinkToast(() => setErrorRetry(null), (m) => setError(m)),
   });
   // The chrome walkthrough ([#574]): once per device, re-openable from
   // Settings. Read in the body, so a device that saw it never arms.
@@ -270,8 +281,8 @@ export function Journal() {
   // Membership set for the active range, memoised once per (selection,
   // outline) change — every `<BlockRow />` answers "am I selected?"
   // with `.has(id)` in O(1) instead of re-walking the outline per row.
-  // Mirrors the desktop's `visualSet` (`outl-desktop/CLAUDE.md` → vim
-  // parity).
+  // Mirrors the desktop's `visualSet`
+  // (`docs/desktop-keybindings.md` → "Vim parity").
   const selectionSet = createMemo(() => {
     const sel = selection();
     const cur = view();
@@ -485,13 +496,10 @@ export function Journal() {
     if (!v) return dayNav.today();
     return v.page.kind === "journal" ? v.page.slug : null;
   });
-  const capture = createCapture({
-    view,
-    today: dayNav.today,
-    applyView,
-    withError,
-    notify: (text) => setError(text),
-  });
+  const backlinkLanding = createBacklinkLanding({ withError, unfold: unfoldAncestors, openView, notify, currentPageId: () => view()?.page.id });
+  const capture = createCapture({ view, today: dayNav.today, applyView, withError, notify });
+  // Renaming the page on screen, from its own title (`./Journal.rename`).
+  const pageRename = createPageRename({ view, open: handlePickPage, notify, onError: setError });
   const [tasksOpen, setTasksOpen] = createSignal(false);
   const [captureOpen, setCaptureOpen] = createSignal(false);
 
@@ -539,9 +547,7 @@ export function Journal() {
     // Listeners first: registering them costs nothing (no command, no
     // workspace), and `workspace-ready` can fire while the load below is
     // still in flight.
-    listenForWorkspaceReady(listenerDeps);
-    listenForDeepLink(listenerDeps);
-    listenForFileDrop(listenerDeps);
+    installJournalListeners(listenerDeps);
     // Order lives in `Journal.boot.ts` — including why the force-sync that
     // used to run here, ahead of the load, now runs as `firstSync` one
     // painted frame later.
@@ -562,10 +568,7 @@ export function Journal() {
         void loadTransformers();
         // Back in the foreground: pull peers' edits and drain the
         // capture inbox.
-        installForegroundRefresh({
-          pull: () => pullAndReload(),
-          notify: (text) => setError(text),
-        });
+        installForegroundRefresh({ pull: () => pullAndReload(), notify });
         // Last: arm the recurring tickers. Every one of them calls a
         // Tauri command, so they go behind everything the user is waiting
         // for rather than into the render pass.
@@ -1322,6 +1325,7 @@ export function Journal() {
     OpenTomorrow: () => void dayNav.tomorrow(),
     QuickCapture: () => setCaptureOpen(true),
     TaskList: () => setTasksOpen(true),
+    OpenTrash: () => setTrashOpen(true),
     OpenReminders: () => setRemindersOpen(true),
     OpenCalendar: () => setCalendarOpen(true),
     SyncNow: () => void handleRefresh(),
@@ -1405,6 +1409,7 @@ export function Journal() {
         todaySlug={dayNav.today()}
         toolbarButtons={toolbarButtons()}
         titleLongPress={titleLongPress}
+        onRenameTitle={pageRename.start}
         onJumpToday={() => void dayNav.jumpToday()}
         onPrevDay={() => void dayNav.prevDay()}
         onNextDay={() => void dayNav.nextDay()}
@@ -1562,27 +1567,14 @@ export function Journal() {
           pageKind={view()?.page.kind}
           blank={isBlankOutline(outlineRoots())}
           zoomed={focusView() !== null}
-          onToggleOrder={async () => {
-            const v = view();
-            if (!v) return;
-            haptic("light");
-            const next =
-              (backlinks()?.backlinks_order ?? "newest") === "newest"
-                ? "oldest"
-                : "newest";
-            const r = await withError(() =>
-              setBacklinksOrder(next, v.page.slug),
-            );
-            if (r) mutateBacklinks(r);
-          }}
-          onOpenPage={async (slug, kind) => {
-            haptic("light");
-            const next =
-              kind === "journal"
-                ? await withError(() => openJournalFor(slug))
-                : await withError(() => openPageBySlug(slug));
-            if (next) openView(next);
-          }}
+          onToggleOrder={backlinkCard.toggleOrder}
+          onEditCommitted={backlinkCard.committed}
+          onError={backlinkCard.refused}
+          onOpenPage={handlePickPage}
+          onRefClick={handleRefClick}
+          onTagClick={handleTagClick}
+          onLinkClick={handleLinkClick}
+          onJumpToCrumb={backlinkLanding.jump}
         />
 
         </div>
@@ -1609,12 +1601,11 @@ export function Journal() {
 
       <Toast
         message={error()}
+        tone={toastTone()}
         onRetry={errorRetry() ?? undefined}
-        onDismiss={() => {
-          setError(null);
-          setErrorRetry(null);
-        }}
+        onDismiss={dismissToast}
       />
+      <PageRenameOverlays rename={pageRename} />
       <PageSwitcher
         open={switcherOpen()}
         currentSlug={view()?.page.slug ?? null}
@@ -1622,7 +1613,7 @@ export function Journal() {
         onPick={handlePickPage}
         onJumpToBlock={handleJumpToBlock}
         onAction={(a) => paletteHandlers()[a]()}
-        onNotice={(m) => (setErrorRetry(null), setError(m))}
+        onNotice={notify}
       />
 
       <TasksSheet
@@ -1657,11 +1648,18 @@ export function Journal() {
       />
 
       <DevicesSheet open={devicesOpen()} onClose={() => setDevicesOpen(false)} />
+      <TrashSheet
+        open={trashOpen()}
+        onClose={() => setTrashOpen(false)}
+        onView={(v) => openView(v)}
+        onMessage={(text) => setError(text)}
+      />
 
       <SettingsSheet
         open={settingsOpen()}
         onClose={() => setSettingsOpen(false)}
         onOpenDevices={() => setDevicesOpen(true)}
+        onOpenTrash={() => setTrashOpen(true)}
         onOpenGuide={() => setGuideOpen(true)}
       />
 
@@ -1742,6 +1740,7 @@ export function Journal() {
             pasteBlock: (id) => void blockOps.pasteBlock(id),
             cutBlock: (id) => void blockOps.cutBlock(id),
             copyBlockRef: (id) => void blockOps.copyBlockRef(id),
+            copyBlockEmbed: (id) => void blockOps.copyBlockEmbed(id),
             newBlockAbove: (id) => void newBlock.createBefore(id),
             selectBlocks: (id) => void selectionOps.selectBlocks(id),
             reselectSelection: () => selectionOps.reselectLast(),

@@ -11,6 +11,34 @@ Every design decision here serves that.
 
 > **Why the dialect looks like this, and what it costs to add a token to it:** [RFC 0008](rfcs/0008-markdown-dialect-and-sidecar-tokens.md).
 
+## Syntax at a glance
+
+Everything you can write, with the page that owns the detail.
+All of it is plain markdown a text editor can read.
+
+| You want | Write | Detail |
+|---|---|---|
+| A block | `- text`, two spaces per nesting level | [Outline items](#outline-items) |
+| A page field | `key:: value` as the first lines of the file | [Page properties](#page-properties-top-of-file), [Properties](properties.md) |
+| A block field | `key:: value` right under the bullet | [Block properties](#block-properties) |
+| A task | `TODO `, `DOING `, `DONE ` before the text, or `[ ]`, `[/]`, `[x]` | [Block-level prefixes](#block-level-prefixes-todo--doing--done--quote) |
+| A quote | `> ` before the text | [Block-level prefixes](#block-level-prefixes-todo--doing--done--quote) |
+| A link to a page or a day | `[[Page name]]`, `[[2026-05-24]]` | [Inline syntax](#inline-syntax) |
+| A tag, nested | `#ops`, `#ops/deploy` | [Nested tags](#nested-tags-and-page-namespaces) |
+| A person | `[[@name]]` | [Mentions](#mentions-name) |
+| A link to one block | `((blk-abc123))` | [Block refs and embeds](#block-refs-and-embeds) |
+| A live copy of a block and its children | `!((blk-abc123))` | [Block refs and embeds](#block-refs-and-embeds) |
+| A whole page inline | `![[Page name]]` | [Page embeds](#page-embeds-page) |
+| A file or image | `![alt](assets/<hash>.<ext>)` | [Asset links](#asset-links-nameassetshashext) |
+| Emphasis | `**bold**`, `*italic*`, `~~strike~~`, `==highlight==`, `` `code` `` | [Inline syntax](#inline-syntax) |
+| An emoji | `:tada:` | [Emoji shortcodes](#emoji-shortcodes-tada) |
+| A table | pipe table with a delimiter row | [Tables](#tables) |
+| Code you can run | a fenced block with a language | [Running code blocks](exec.md) |
+| A live list of tasks | a ` ```query ` fence | [Query code blocks](query.md) |
+| A reminder | `remind:: 3pm every 1h until DONE` | [Reminders](reminders.md) |
+| A reusable structure | `template:: name` on a page | [Templates](templates.md) |
+| Metadata for another tool | a `---` YAML fence at the top | [YAML frontmatter](markdown-frontmatter.md) |
+
 ---
 
 ## The .md file
@@ -32,7 +60,7 @@ created:: [[2026-05-24]]
 ```
 
 That is the **entire file**.
-No IDs, no UUIDs, no HTML comments, no frontmatter delimiter.
+No IDs, no UUIDs, no HTML comments, and no frontmatter of its own (a `---` fence written by another tool is kept, see [YAML frontmatter](markdown-frontmatter.md)).
 What you see is what's on disk.
 
 ### Page properties (top of file)
@@ -178,7 +206,9 @@ Rules:
   Anything doing cursor math around the marker must measure the prefix it is adding or removing (`TodoState::prefix`), never assume five.
 - Progress counters (the TUI's `●● 3/7` chip) count `DOING` toward the **total**, never toward the done half — a started task is unfinished work.
 - Markers compose in a **canonical order**: `"TODO > body"` / `"DONE > body"` (TODO/DONE before the quote marker).
-  `toggle_quote` and `cycle_todo` peel both prefixes off and re-emit in canonical order, so a user who authors them in the other order (`"> TODO foo"`) gets normalised on the next toggle.
+  `toggle_quote` and `cycle_todo` peel both prefixes off and re-emit in canonical order, so `"> TODO foo"` is normalised — by the first `cycle_todo`, or the second `toggle_quote`.
+  A **todo** toggle is the route every client has; `toggle_quote` is reached only from the desktop's `/quote` row, and on the TUI and mobile a quote is authored by typing `> `.
+  Per-client: `BlockquoteToggle` in [client-parity.md](client-parity.md#capability-parity), and [client-editing.md](client-editing.md#blockquote-convention) owns the convention.
   Why canonical order matters: the backend's `split_todo` reads from the **start** of the text.
   A `"> TODO foo"` would surface in the `OutlineNode` DTO as `todo = null` and the literal `"> TODO foo"` in `text` — checkbox disappears mid-flight on mobile / desktop.
   The TUI's `split_block_prefixes` still accepts either order for *display* (so externally authored `.md` reads correctly), but every mutation in `outl-actions` emits the canonical form.
@@ -262,12 +292,23 @@ The TUI renders fences as monospace text without syntax colouring today; the pla
 [`@outl/shared/highlight::canonical`]: ../crates/outl-frontend-shared/src/highlight/aliases.ts
 [hljs-common]: https://github.com/highlightjs/highlight.js/blob/main/src/index.js
 
+#### Running a code block
+
+A fence with a runnable language (`js`, `python`, `lua`, `rust`, `query`) can run, and the output is written under the block as a `> **result:**` child.
+Which languages run on which client, the keys, the limits and what the result looks like: [Running code blocks](exec.md).
+
 #### Query code blocks
 
 A ` ```query ` fence runs a declarative DSL against the workspace and renders matching blocks as **live embed references**.
 Query blocks auto-run on every page load — no `gx` or `auto-run::` needed.
 
 Full syntax reference, examples, and architecture: [Query code blocks](query.md).
+
+### Horizontal rules
+
+A block whose whole text is `---`, `***` or `___` (three or more, spaces allowed) is drawn as a horizontal rule.
+The text stays as typed; only the rendering changes.
+`outl_md::view::is_thematic_break` owns the rule, and `isThematicBreak` in `@outl/shared` mirrors it.
 
 ### Tables
 
@@ -389,6 +430,7 @@ Full syntax, defaults, quiet hours, and which clients deliver: [Reminders](remin
 |--------|---------|
 | `[[name]]` | Reference to page named "name" |
 | `[[2026-05-24]]` | Reference to journal "2026-05-24" (rendered as date) |
+| `[text](https://example.com)` | Standard markdown link. In the TUI, `g x` opens it (only `http`, `https` and `mailto`) |
 | `[[@name]]` | Mention — reference to the person page `name` (page-level `type:: person`); the `@` is the link affordance, not part of the page identity |
 | `#name` | Tag (page reference with classification semantics) |
 | `#a/b/c`, `[[a/b/c]]` | Nested tag / page — `a/b/c` lives in the `a/b` namespace, which lives in `a`. Any depth. See [Nested tags and page namespaces](#nested-tags-and-page-namespaces) |
@@ -398,7 +440,7 @@ Full syntax, defaults, quiet hours, and which clients deliver: [Reminders](remin
 | `![alt](url)` | Image / embedded asset — renders inline (`<img>` on desktop/mobile, a `🖼`/`📄` placeholder in the TUI); `url` is a workspace-relative `assets/<hash>.<ext>` path or a remote URL. See [Asset links](#asset-links-nameassetshashext) |
 | `:shortcode:` | GitHub gemoji shortcode — renders as the unicode glyph (`:tada:` → 🎉) |
 | `{{query: ...}}` | Inline query token (legacy — parsed as opaque; use ` ```query ` code blocks instead, see [Query code blocks](#query-code-blocks) below) |
-| `**bold**`, `*italic*` / `_italic_`, `~~strike~~`, `` `code` `` | Standard CommonMark (underscore emphasis rules apply — see below) |
+| `**bold**` / `__bold__`, `*italic*` / `_italic_`, `~~strike~~`, `` `code` `` | Standard CommonMark (underscore emphasis rules apply — see below) |
 | `==highlight==` | Highlight — renders the inner text marked (the on-disk form of Roam's `^^highlight^^` after import). The inner span may not begin or end with a space, so a spaced comparison (`a == b`) stays plain text |
 
 #### Underscore emphasis and intra-word identifiers
@@ -436,7 +478,7 @@ Two consequences: `[[os/linux]]` and a page named `os linux` are the same page, 
 
 What the nesting buys you is on the parent page — it lists its descendants and collects their mentions.
 `#os` and `#os/linux` stay *different tags* either way.
-See [clients.md → Nested pages](clients.md#nested-pages-issue-275).
+See [client-backlinks.md → Nested pages](client-backlinks.md#nested-pages-issue-275).
 
 #### Block refs and embeds
 
@@ -503,7 +545,7 @@ Per-client coverage: `PageEmbed` in [client-parity.md](client-parity.md#capabili
 
 An uploaded file is copied into `<workspace>/assets/` under its content hash and referenced from a block.
 `outl asset add`, the MCP `outl_asset_add` tool, and the desktop/mobile "Attach file" action all do this.
-So does dropping a file onto an outline row (desktop, and mobile on iPad) or pasting a dropped file's path in the TUI's Insert mode — see [clients.md → Attach / drag-and-drop file import](clients.md#attach--drag-and-drop-file-import).
+So does dropping a file onto an outline row (desktop, and mobile on iPad) or pasting a dropped file's path in the TUI's Insert mode — see [client-editing.md → Attach / drag-and-drop file import](client-editing.md#attach--drag-and-drop-file-import).
 
 The reference takes one of two forms, chosen by the file kind:
 
@@ -607,7 +649,9 @@ Each warning carries:
 
 - `line` — 1-based source line number.
 - `raw` — the offending line, verbatim (no trim).
-- `kind` — currently `UnrecognizedBlockMarker` (line didn't start with `- ` and isn't a recognized property).
+- `kind` — what the parser recovered from.
+  `UnrecognizedBlockMarker` is a line that didn't start with `- ` and isn't a recognized property.
+  The five `Remind…` kinds (`remind_missing_anchor`, `remind_invalid_time`, `remind_invalid_interval`, `remind_invalid_stop`, `remind_max_clamped`) are a `remind::` rule that did not parse as written, see [Reminders](reminders.md#when-a-rule-doesnt-parse).
 
 Two consequences worth knowing:
 
@@ -980,6 +1024,7 @@ This section is only the **syntax-translation table**; for how paste works as a 
 
 A balanced `^^highlight^^` is rewritten to outl's native `==highlight==`.
 Unknown `{{…}}` tokens that aren't outl-native are stripped on purpose so blocks land clean.
+Fenced code is the exception: nothing inside a ``` fence is converted, so `{{…}}`, task-list syntax and indentation in pasted code stay literal.
 A lone unbalanced `^^` has no pair to convert or strip, so it survives verbatim.
 Block properties parsed off the source (`key:: value` indented under a bullet) become `Op::SetProp` on the newly-created node so they converge across devices like every other op.
 

@@ -114,7 +114,11 @@ pub fn command_name(action: Action) -> &'static str {
         Action::MarkDone => "mark-done",
         // `refer` is the TUI's `ReferCommand`.
         Action::CopyBlockRef => "refer",
+        // `refer-embed` is the TUI's `ReferEmbedCommand`, which spelled
+        // this literal itself until it had an `Action` to ask.
+        Action::CopyBlockEmbed => "refer-embed",
         Action::DeletePage => "delete-page",
+        Action::OpenBacklinkContext => "open-backlink-context",
         Action::InsertRemind => "insert-remind",
         Action::InsertRemindNag => "insert-remind-nag",
         Action::OpenReminders => "open-reminders",
@@ -127,6 +131,7 @@ pub fn command_name(action: Action) -> &'static str {
         Action::CutBlock => "cut-block",
         Action::CopyBlock => "copy-block",
         Action::PasteBlock => "paste-block",
+        Action::PasteClipboard => "paste-clipboard",
         Action::ExitInsert => "exit-insert",
         Action::CommitAndContinue => "commit-and-continue",
         Action::DeleteEmptyBlock => "delete-empty-block",

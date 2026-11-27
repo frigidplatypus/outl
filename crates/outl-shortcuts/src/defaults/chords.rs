@@ -32,7 +32,7 @@ pub(super) fn shift_ch(c: char) -> ChordSequence {
     ChordSequence::chord(Chord::new(Modifiers::SHIFT, Key::char(c)))
 }
 pub(super) fn shift_meta_ch(c: char) -> ChordSequence {
-    ChordSequence::chord(Chord::new(Modifiers::META | Modifiers::SHIFT, Key::char(c)))
+    ChordSequence::chord(Chord::shift_meta(c))
 }
 pub(super) fn shift_ctrl_ch(c: char) -> ChordSequence {
     ChordSequence::chord(Chord::new(Modifiers::CTRL | Modifiers::SHIFT, Key::char(c)))
@@ -48,6 +48,9 @@ pub(super) fn ctrl_key(k: Key) -> ChordSequence {
 }
 pub(super) fn shift_ctrl_key(k: Key) -> ChordSequence {
     ChordSequence::chord(Chord::new(Modifiers::CTRL | Modifiers::SHIFT, k))
+}
+pub(super) fn alt_key(k: Key) -> ChordSequence {
+    ChordSequence::chord(Chord::new(Modifiers::ALT, k))
 }
 pub(super) fn pair(a: char, b: char) -> ChordSequence {
     ChordSequence::pair(Chord::ch(a), Chord::ch(b))

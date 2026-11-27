@@ -2,27 +2,25 @@
 //!
 //! Each parses ids, delegates the mutation to `outl-actions`, and
 //! projects the result back to `.md` + sidecar via
-//! [`crate::helpers::finish_in_page`]. The only deliberate exception is
+//! [`crate::commit::finish_in_page`]. The only deliberate exception is
 //! [`set_block_collapsed`], which bypasses reprojection — see its doc.
 
 use outl_actions::{
     append_block, apply_page_md_with_sidecar_guarded, copy_markdown as action_copy_markdown,
     create_after_or_append, create_before_or_append, delete, edit_text, enclosing_page_id, indent,
-    move_after, move_down, move_up, outdent, paste_markdown as action_paste_markdown,
-    paste_plain as action_paste_plain, render_block_md,
+    move_after, move_down, move_up, outdent, render_block_md,
     set_block_collapsed as action_set_block_collapsed, split_block as action_split_block,
-    toggle_quote as action_toggle_quote, toggle_todo as action_toggle_todo, ActionError,
-    PasteAnchor, PasteOutcome,
+    toggle_quote as action_toggle_quote, toggle_todo as action_toggle_todo,
+    unfold_ancestors as action_unfold_ancestors, ActionError,
 };
 use outl_md::index::WorkspaceIndex;
 use tracing::warn;
 
-use crate::helpers::{
-    announce_after_commit, build_page_view, finish_in_page, finish_in_page_with, parse_node_id,
-    with_ws, with_ws_mut,
-};
+use crate::commands::backlink_edit::row_is_live_on;
+use crate::commit::{announce_after_commit, finish_in_page, finish_in_page_with};
+use crate::helpers::{build_page_view, parse_node_id, with_ws, with_ws_mut};
 use crate::host::AppHost;
-use crate::state::{CreateBlockReply, CutBlockReply, DroppedEdit, PageView, PasteReply};
+use crate::state::{CreateBlockReply, CutBlockReply, DroppedEdit, PageView};
 
 /// Create a block. Precedence: `before_id` (vim `O` /
 /// `Cmd/Ctrl+Shift+Enter` at col 0) wins over `after_id` (vim `o` /
@@ -343,29 +341,11 @@ pub fn move_block_after<S: AppHost>(
 
 /// Render the block `id` and its subtree to clean outl markdown for the
 /// block clipboard (`Cmd+C` in view mode). Read-only — the paste
-/// re-ingests this text via [`paste_block_after`] and mints fresh ids,
-/// so a copy duplicates rather than moves.
+/// re-ingests this text via [`crate::commands::paste::paste_block_after`]
+/// and mints fresh ids, so a copy duplicates rather than moves.
 pub fn copy_block_markdown<S: AppHost>(state: &S, id: String) -> Result<String, String> {
     let node = parse_node_id(&id)?;
     with_ws(state, |ws| Ok(render_block_md(ws, node)))
-}
-
-/// Paste clipboard `text` (clean outl markdown) as the sibling(s)
-/// immediately after `after_id` — the `Cmd+V` of a *copied* block in
-/// view mode. Routes through the same `paste_markdown` pipeline the
-/// external-clipboard paste uses, so the duplicated subtree gets fresh
-/// ids.
-pub fn paste_block_after<S: AppHost>(
-    state: &S,
-    page_id: String,
-    after_id: String,
-    text: String,
-) -> Result<PageView, String> {
-    let page = parse_node_id(&page_id)?;
-    let after = parse_node_id(&after_id)?;
-    finish_in_page(state, page, |ws| {
-        action_paste_markdown(ws, state.hlc(), PasteAnchor::AfterBlock(after), &text).map(|_| ())
-    })
 }
 
 /// Cut the block `id` (and its subtree): renders it to clipboard
@@ -373,8 +353,8 @@ pub fn paste_block_after<S: AppHost>(
 /// `outl_actions::delete` — `Op::Move(node, TRASH_ROOT)`, never a
 /// physical removal (root `CLAUDE.md` invariant 6).
 ///
-/// Paste with [`paste_block_after`], which mints fresh ids for the
-/// pasted copy — a cut+paste round trip duplicates identity rather
+/// Paste with [`crate::commands::paste::paste_block_after`], which mints
+/// fresh ids for the pasted copy — a cut+paste round trip duplicates identity rather
 /// than preserving it. That is deliberately different from the
 /// desktop frontend's own view-mode Cmd+X/Cmd+V (which reparents the
 /// block via [`move_block_after`] and keeps every `((blk-…))` ref
@@ -417,81 +397,48 @@ pub fn set_block_collapsed<S: AppHost>(
     })
 }
 
-/// Paste external clipboard markdown as a tree of blocks. `caret` is a
-/// Unicode codepoint offset into the host block's text — the frontend
-/// converts `textarea.selectionStart` (UTF-16) via
-/// `utf16OffsetToCharOffset` from `@outl/shared/paste` first.
+/// Open every folded ancestor between block `id` and `page_id`, and
+/// return the page's view.
 ///
-/// Returns a [`PasteReply`], not a bare `PageView`: the host block's
-/// new text rides along so a client editing it can re-seed its draft
-/// instead of committing the pre-paste string back over the paste
-/// ([issue #488](https://github.com/outlmd/outl/issues/488)).
-pub fn paste_markdown_at<S: AppHost>(
+/// The reveal half of "open this page at that block": a fold is op-log
+/// state (`Op::SetCollapsed`), so the unfold is a real write that syncs,
+/// not a view-only expansion that the next commit reply would fold shut
+/// again. Only the folded blocks are written (`outl_actions::unfold_ancestors`
+/// owns that), so a client that finds nothing folded pays zero ops.
+///
+/// Refuses, **writing nothing**, a block that is not live on `page_id`
+/// (trashed, unknown, or moved to another page by a peer): the same
+/// `row_is_live_on` gate every cross-page row op takes.
+///
+/// Like [`set_block_collapsed`] it skips `finish_in_page`: a fold changes
+/// neither the `.md` nor the sidecar, so reprojecting would only bump
+/// file-transport upload metadata. It announces only when it wrote.
+pub fn unfold_ancestors<S: AppHost>(
     state: &S,
     page_id: String,
-    block_id: String,
-    caret: u32,
-    text: String,
-) -> Result<PasteReply, String> {
+    id: String,
+) -> Result<PageView, String> {
+    let root = state.storage_root()?;
     let page = parse_node_id(&page_id)?;
-    let block = parse_node_id(&block_id)?;
-    finish_in_page_with(state, page, |ws| {
-        action_paste_markdown(
-            ws,
-            state.hlc(),
-            PasteAnchor::AtCaret {
-                block,
-                caret: caret as usize,
-            },
-            &text,
-        )
+    let node = parse_node_id(&id)?;
+    with_ws_mut(state, |ws| {
+        if !row_is_live_on(ws, page, node) {
+            return Err(ActionError::NotInTree(id.clone()).to_string());
+        }
+        let opened = action_unfold_ancestors(ws, state.hlc(), node).map_err(|e| e.to_string())?;
+        if !opened.is_empty() {
+            announce_after_commit(state, ws, page);
+        }
+        build_page_view(ws, &root, page).map_err(|e| e.to_string())
     })
-    .map(paste_reply)
-}
-
-/// Paste clipboard text **without formatting**: the raw string is
-/// spliced into the host block at `caret` — no outline detection, no
-/// syntax normalization, no paragraph splitting. The "with formatting"
-/// counterpart is [`paste_markdown_at`].
-pub fn paste_plain_at<S: AppHost>(
-    state: &S,
-    page_id: String,
-    block_id: String,
-    caret: u32,
-    text: String,
-) -> Result<PasteReply, String> {
-    let page = parse_node_id(&page_id)?;
-    let block = parse_node_id(&block_id)?;
-    finish_in_page_with(state, page, |ws| {
-        action_paste_plain(
-            ws,
-            state.hlc(),
-            PasteAnchor::AtCaret {
-                block,
-                caret: caret as usize,
-            },
-            &text,
-        )
-    })
-    .map(paste_reply)
-}
-
-/// Shape a paste's outcome into the wire reply, for both paste commands.
-///
-/// One function because the two differ only in which `outl-actions`
-/// entry point ran; a second copy of this mapping is how one of them
-/// would start forgetting to carry the caret.
-fn paste_reply((outcome, view): (PasteOutcome, PageView)) -> PasteReply {
-    PasteReply {
-        view,
-        host_text: outcome.host_text,
-        host_caret: outcome.host_caret.map(|c| c as u32),
-    }
 }
 
 /// Serialize the given blocks (each with its subtree) to clean outl
-/// markdown for the OS clipboard. Read-only — the frontend writes the
-/// returned string to `navigator.clipboard` itself.
+/// markdown for the OS clipboard. Read-only — the client writes the
+/// returned string to the OS clipboard itself (the desktop through the
+/// clipboard-manager plugin, `src/lib/os-clipboard.ts`, because a
+/// `navigator.clipboard` write after an `await` falls outside the user
+/// gesture and the webview rejects it).
 ///
 /// `block_ids` arrives in document order (a single yank, or a Visual
 /// range top-to-bottom); the markdown preserves that order. A
@@ -525,15 +472,58 @@ pub fn copy_markdown<S: AppHost>(state: &S, block_ids: Vec<String>) -> Result<St
 /// and parses every `.md` + sidecar in the workspace, which is not work
 /// the IPC thread may do ([`crate::offload`]).
 pub async fn copy_block_ref<S: AppHost>(state: &S, id: String) -> Result<String, String> {
+    block_pointer(
+        state,
+        id,
+        "copy_block_ref",
+        outl_md::inline::block_ref_token,
+    )
+    .await
+}
+
+/// Produce the `!((blk-XXXXXX))` **embed** string for block `id` — the
+/// GUI counterpart of the TUI's `/refer-embed`.
+///
+/// Same handle and same refusal as [`copy_block_ref`]; the only
+/// difference is which of the two spellings `outl_md` writes, and that
+/// difference is the user's whole reason for picking one row over the
+/// other: a ref links to the block, an embed expands it where it is
+/// pasted.
+///
+/// Async for [`copy_block_ref`]'s reason — the shared index build.
+pub async fn copy_block_embed<S: AppHost>(state: &S, id: String) -> Result<String, String> {
+    block_pointer(
+        state,
+        id,
+        "copy_block_embed",
+        outl_md::inline::block_embed_token,
+    )
+    .await
+}
+
+/// Resolve `id`'s stable ref handle and spell it with `write`.
+///
+/// Both public commands are this function with a different writer, so
+/// the index build, the refusal and the "never derive the handle" rule
+/// have one home. Two copies would be two places for the next person to
+/// reach for `derive_ref_handle` — which produces the deterministic
+/// 6-char form, not the expanded one the index assigned on a collision,
+/// and therefore a token that resolves to a **different block**.
+async fn block_pointer<S: AppHost>(
+    state: &S,
+    id: String,
+    label: &'static str,
+    write: fn(&str) -> String,
+) -> Result<String, String> {
     let node = parse_node_id(&id)?;
     let root = state.storage_root()?;
-    crate::offload::run("copy_block_ref", move || {
+    crate::offload::run(label, move || {
         let index = WorkspaceIndex::build(&root);
         let entry = index
             .block_index()
             .get(node)
             .ok_or_else(|| "no ref handle yet — save and retry".to_string())?;
-        Ok(format!("(({}))", entry.ref_handle))
+        Ok(write(&entry.ref_handle))
     })
     .await
 }

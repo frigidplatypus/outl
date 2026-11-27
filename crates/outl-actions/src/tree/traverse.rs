@@ -80,6 +80,27 @@ pub fn is_trashed(workspace: &Workspace, node: NodeId) -> bool {
     is_under(workspace, node, NodeId::trash())
 }
 
+/// Whether `node` is still **live**: the tree holds a record for it, and
+/// that record is not under the trash.
+///
+/// **The single owner of what "live" means**, and the `bool` half of
+/// `block::ensure_live`, which is the `Result` half and asks this. The
+/// two were spelled out separately — twice more in the clients, where
+/// the gate in front of a cross-page backlink write hand-rolled
+/// `contains(..) && !is_trashed(..)` because `ensure_live` is private —
+/// and the whole point of the question is that a `bool`-shaped caller
+/// and a `Result`-shaped one must not disagree about it.
+///
+/// `contains` is not redundant with the trash walk and not reachable on
+/// its own today: invariant 6 makes delete a `Move(.., TRASH_ROOT)`, so
+/// a block is never physically absent. It covers an id the tree never
+/// held — a transient `NodeId` a sidecar-less page minted, or a block
+/// this device has not received yet — which is the common case on a
+/// graph whose sidecars lag.
+pub fn is_live(workspace: &Workspace, node: NodeId) -> bool {
+    workspace.tree().contains(node) && !is_trashed(workspace, node)
+}
+
 /// Whether `node` is `ancestor` or sits anywhere beneath it.
 ///
 /// The walk [`is_trashed`] always was, with the sentinel as a
@@ -119,6 +140,35 @@ pub(crate) fn is_under(workspace: &Workspace, node: NodeId, ancestor: NodeId) ->
 /// Same number `block::in_trash` carried, and far past any outline a
 /// human writes — a corrupt log must not hang a keystroke.
 const MAX_ANCESTOR_WALK: usize = 1024;
+
+/// The blocks between `node` and its page, **nearest first**: the parent,
+/// then the grandparent, up to the last block under the page root.
+///
+/// Excludes `node` itself and the page root (a page has no fold to open).
+/// Empty for a page root and for a detached node, whose chain never
+/// reaches [`NodeId::root`]. Bounded like `is_under`, for the same
+/// reason: a corrupt parent map must not hang the caller, and one that
+/// exceeds the bound answers empty rather than a truncated chain.
+pub fn ancestors_below_page(workspace: &Workspace, node: NodeId) -> Vec<NodeId> {
+    let mut chain = Vec::new();
+    let mut current = node;
+    for _ in 0..MAX_ANCESTOR_WALK {
+        let Some(parent) = workspace.tree().parent(current) else {
+            return Vec::new();
+        };
+        if parent == NodeId::root() {
+            // `current` is the page root: it is the last thing pushed
+            // (or `node` itself), and neither belongs in the answer.
+            if current != node {
+                chain.pop();
+            }
+            return chain;
+        }
+        chain.push(parent);
+        current = parent;
+    }
+    Vec::new()
+}
 
 /// The slug of the page hosting `node`, or `None` when the node is
 /// detached (or is itself the root).

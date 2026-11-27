@@ -7,6 +7,222 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 
 ### Added
 
+- **Restore a deleted block from the phone.**
+  Settings → Trash (or "Open trash" in the search palette) lists what was deleted on any device.
+  It puts a block back where it came from, same as the desktop panel and the TUI's `/trash` ([Trash](docs/client-page-lifecycle.md#restoring-a-deleted-block)).
+
+- **Click a backlink's breadcrumb to open its page at the parent block.**
+  The dim line above a "Linked from" row used to do nothing.
+  On desktop and mobile it is now a link: it opens the source page with the parent block selected, centered and flashed for a moment.
+  On the TUI and the desktop, `g o` on a row does the same.
+  If the parent or something above it is folded, it unfolds, and that is a real change that syncs, same as pressing the chevron.
+  A `[[ref]]` or `#tag` inside the line goes to its own page instead ([Backlinks](docs/client-backlinks.md#the-breadcrumb-opens-the-page-at-its-parent)).
+
+### Fixed
+
+- **iOS: no black band behind the keyboard toolbar in light mode.**
+  The strip around the toolbar pill is clear, and what showed through it (and in the keyboard's rounded top corners) was the launch purple `#0c0814`, which the window and webview kept for the whole session.
+  They now hand over to the page background once the page has loaded: white in light mode, `#0c0814` in dark, and they follow a light/dark flip.
+  An overscroll in light mode no longer shows the purple either.
+  The launch purple stays for the LaunchScreen handoff ([Keyboard accessory bar](docs/mobile-ux.md#what-shows-behind-the-pill-ios-the-page)).
+
+- **Backlink rows draw the block the way its page does, and Run and fold work from them.**
+  A "Linked from" row on the desktop and mobile used its own renderer, so a `call:` fence (or any code fence) showed as one line of raw backticks, and quotes, images, properties and multi-line text were flattened.
+  Rows now render through the outline's own body, and refs, tags and links inside them navigate.
+  Run on a code block in a row executes on the source page and the result children show up under the row.
+  The chevron on a row folds the cited block on its own page, so the fold syncs ([Backlinks](docs/client-backlinks.md#a-row-is-drawn-by-the-outlines-renderer)).
+  Property chips stay read-only in a row, and the TUI panel still has no Run or fold.
+
+- **Refs and tags in a mobile backlink row open their page.**
+  The section never got the handlers, so a tap on a `[[ref]]` or `#tag` there did nothing.
+
+- **Nightly TestFlight builds ship again.**
+  From Nov 21 every 05:00 UTC Mobile run failed in its `gate` before building anything (`failed to determine base repo`: the job has no checkout, and `gh` needed `GH_REPO` to find the repo).
+  `testflight.yml` also ignored scheduled Mobile runs, so a nightly IPA would not have uploaded either.
+  Both are fixed. A manual run (Actions → Mobile → "Run workflow" with `release_build: true`) was never affected.
+
+- **The nightly beta no longer rebuilds off its own packaging commit.**
+  `release.yml`'s gate counted the bot's `packaging: outl … [skip ci]` commit, so an idle day still cut a beta (beta.292 on Nov 5).
+  It now counts commits since the one the last beta was built from, minus packaging commits, so a cron firing late no longer misses what landed in between either.
+
+- **Desktop: copy and paste a block now work from the keyboard.**
+  `y y` and `Y` copy the selected block and its children to the system clipboard as outl markdown, Visual `y` and `Cmd/Ctrl+C` copy the range, and Normal `Cmd/Ctrl+C` copies the block.
+  `p` pastes the clipboard as blocks after the selected block (as the last child when zoomed on it), and `Cmd/Ctrl+V` does the same unless a cut is waiting.
+  The selection lands on the last pasted block, and a copy cancels a pending cut.
+  Before, `y y` and `p` were not bound, the clipboard write was silently refused by the macOS webview, and `Cmd/Ctrl+C` in Visual mode closed the window on Linux and Windows.
+  The TUI paste also lands on the last pasted block now, not the deepest one.
+
+- **Copying a block keeps its page-link and tag properties, and pasted code is left alone.**
+  A property whose value is a `[[page]]` or `#tag` used to be dropped from the clipboard.
+  Pasted text no longer has `{{…}}` or task-list syntax rewritten inside a fenced code block, trailing blank lines are trimmed from a plain paste, and tab-separated text whose first line is a bullet stays an outline.
+  Known losses stay: a pasted first line `title:: x` becomes a page property and is not kept, and an unknown `{{…}}` outside a fence is still stripped ([Paste](docs/paste.md#known-losses)).
+
+- **A block that is only `---` (or `***`, `___`) draws a horizontal rule.**
+  It rendered as the literal dashes in every client.
+  The TUI fills the text column with `─`, and desktop and mobile draw an `<hr>`.
+  Only a whole block (or, in the TUI, a whole line) counts, so `a --- b` stays prose, and the `.md` on disk is untouched.
+
+- **The TUI footer shows the message that explains a refused key, at any width.**
+  The status line used to paint after a 76-cell hint, so a terminal under ~128 columns cut every message off the edge: `no code block or link under cursor`, `unknown command`, the `r` / `f` prompts, the `y/n` confirmations.
+  A message now replaces the hint (a constant per mode) and is cut with `…` when it still does not fit.
+  ([#428](https://github.com/outlmd/outl/issues/428))
+
+### Added
+
+- **The docs are now written for the person using outl, client by client.**
+  Every client has a guide, a quick start where it needs one, and a troubleshooting page that starts from the symptom.
+  CLI: [quick start](docs/cli-quickstart.md), [recipes](docs/cli-recipes.md) (capture, cron, publishing, bulk writes) and [exit codes, error codes and symptoms](docs/cli-troubleshooting.md).
+  TUI: [your first 10 minutes](docs/tui-quickstart.md), [commands](docs/tui-commands.md), [overlays](docs/tui-overlays.md) and [troubleshooting](docs/tui-troubleshooting.md).
+  Desktop: [the guide](docs/desktop.md), [settings](docs/desktop-settings.md) and [troubleshooting](docs/desktop-troubleshooting.md).
+  Mobile: [the phone guide](docs/mobile.md), [capture without opening the app](docs/mobile-capture.md) (widget, Control Center, Shortcut, share sheet, Android tile) and [troubleshooting](docs/mobile-troubleshooting.md).
+  MCP: [a reference for all 49 tools](docs/mcp-tools.md), with arguments, returns and error codes.
+  Format: [properties](docs/properties.md) and [running code blocks](docs/exec.md).
+  Guides: [sync your devices](docs/sync-devices.md), [backups and restore](docs/backups.md) and a top-level [troubleshooting](docs/troubleshooting.md) page.
+  All of them are in the [docs index](docs/SUMMARY.md).
+
+- **Moving a block has the same keys everywhere it can have them.**
+  `Cmd+Shift+↑/↓` (`Ctrl+Shift` on Linux and Windows), `Alt+↑/↓` and `K` / `J` move the block in Normal, and the same chords plus the letters move a whole range in Visual.
+  The TUI got `Ctrl+Shift+↑/↓` too, so a terminal that never delivers it still has `Alt+↑`.
+  In Insert the three non-letter chords move the block you are typing in.
+  It stays the same block, the caret stays put, and the text you have not saved yet comes along.
+  The letters stay out of Insert, since they would eat typing.
+  All of it is one set of rows in `outl-shortcuts`, so the desktop textarea asks the catalog instead of spelling the chord.
+  The desktop footer, the batch toolbar and the TUI help now name the chord for the platform you are on.
+  The TUI's `Alt+↑/↓`, `K` and `J` left the TUI-only list, which went from 31 to 27, and the known-divergence list from 22 to 20.
+  A held chord moves once per finished move on the desktop and on mobile's range toolbar, never twice from one keypress.
+  Mobile has no chord surface: it keeps the long-press menu and the toolbar.
+
+- **"Linked from" shows the children of every citing block, and you can edit them, on all three clients.**
+  A backlink row used to be the citing block alone, so a reference to `[[project]]` under a block with three sub-bullets showed the one line and hid the three that said what it meant.
+  The panel now draws the direct children of each citing block and their descendants, capped at four levels (the same cap an embed uses), always expanded and ignoring the fold the source page keeps.
+  On the TUI and the desktop `j` / `k` walk onto them; on mobile each child is its own tap and long-press target.
+  Every child edits through the cross-page family a citing block already used (`edit_backlink_block`, `backlink_row_op`, `create_backlink_sibling`), so a stale row refuses instead of re-targeting.
+  That refusal now also covers a block that is still live but a peer moved to another page: the check asks that the block lives under the row's page, with the same wording.
+  Mobile's delete on a citing block with children now reaches its confirmation, which it never did because the descendant count was always zero.
+
+  **The index keeps the children in a side table, not in the hit.**
+  A lookup clones its hits under the workspace lock, and a hit that carried a subtree would deep-copy it there, which is the shape of the #179 freeze.
+  `IndexedEntry.subtree` holds an `Arc<[OutlineNode]>` beside the leaf, `BacklinkIndex::subtree` is a hash lookup and a refcount bump, and the one deep copy per direct hit (`Backlink::with_children`) happens after the locks drop and before the sort.
+  Only the from-disk builder fills it.
+  A reply ships at most 2,000 subtree nodes in total, spent on the rows shown first.
+  A row past that shows no children, and no "+N" yet, because that needs a wire field.
+  Dropping the old index on a commit now happens on a separate thread instead of under the workspace lock.
+
+  **A block can be drawn twice.**
+  A block that cites the page and also sits under another citing block has its own row and appears again inside the ancestor's children.
+  Collapsing them would change the backlink count and the TUI's row bounds, so the panel does not.
+  Rows are keyed by a per-row `key`, never by block id.
+  Known limit: after create-sibling on such a block a GUI says the new block was "added elsewhere", although it landed inside the ancestor's children.
+
+  **The CLI and MCP stay shallow on purpose.**
+  `outl backlinks` and `outl_backlinks` build their index from the `Workspace`, and filling children there is the #179 freeze, so their `source_block.children` is empty.
+  Namespace mentions (`#os/linux` arriving at `os`) also stay shallow and read-only.
+  `SUBTREE_MAX_DEPTH` moved into `outl-actions` so the embed and the backlink children share one cap.
+
+- **The block's bullet is a menu now, and "Copy block ref" / "Copy block embed" are its first two rows.**
+  Pointing at a block and asking for its handle had three different answers.
+  The TUI had `y r` and `/refer`, and `/refer-embed` beside it.
+  The phone had one row in the long-press sheet.
+  The desktop had nothing, and said so: "Copying a block ref isn't on the desktop yet — open the block's properties, or copy the handle from the TUI with `y r`."
+
+  Right-click the bullet on the desktop, hold it on the phone, and both rows are there.
+  `((blk-XXXXXX))` links to the block; `!((blk-XXXXXX))` expands it where you paste it.
+  All three clients read the handle off the workspace index and none of them re-derive it, because collision expansion lengthens the stored handle and the short form would resolve to a different block.
+
+  **The menu takes a list of rows, not a component per item.**
+  That is the whole point of putting it on the bullet rather than wiring two buttons: the next option is one entry in the array `<BlockRow />` builds, and nothing in `<BlockContextMenu />` changes.
+  Each row is conditional on its callback, so a host that cannot answer one draws one row fewer rather than a row that does nothing — and with none of them answered the menu does not open at all and the webview's own menu is left alone.
+
+  **`/refer-embed` had no `Action`, and that is why it could not be ported.**
+  It was the one TUI built-in whose `name()` was a bare string literal instead of asking `command_name`, so it had no row in `outl_shortcuts::support`, no verdict from any client, and no line in `docs/client-parity.md`.
+  Invariant 12 names that state exactly: a capability without a per-client verdict is a gap nobody recorded.
+  It has `Action::CopyBlockEmbed` now, which cost nothing in `defaults.rs` — an `Action` without a chord is legal, and `y r` already has the ref.
+
+  **The embed spelling had no owner outside the TUI.**
+  Three call sites wrote `format!("(({h}))")` by hand and nothing outside `outl-tui` had ever written the `!` form.
+  `outl_md::inline::block_ref_token` / `block_embed_token` are the writers now, sitting beside the readers that parse them back, so a client that prefixed its own `!` would be a second owner of the syntax.
+
+  **Holding the bullet on the phone used to do two things.**
+  The bullet and the checkbox `stopPropagation` unconditionally, so the row's click handler — the one that swallows the click a completed long press produces — never saw theirs.
+  Without a second reader of that flag, a hold on the bullet opened the menu and zoomed on the way out.
+
+  A block the sidecar has not seen yet answers "no ref handle yet — save and retry", and the refusal reaches the status line with nothing written to the clipboard.
+
+- **Rename a page from its title, on every client, and fold it into the page that already owns the name.**
+  The rename itself has worked since [RFC 0557](docs/rfcs/0557-page-merge-and-rename.md): two `SetProp`s, every `[[old]]` and `#old` in the workspace respelled in the same batch, and a name another page owns answered as a question rather than a refusal.
+  What was missing was the door.
+  On the desktop it lived behind a hover icon on a sidebar that opens **closed**, so a fresh window had no rename affordance at all until you found `Cmd/Ctrl+Shift+E`; on the phone it was behind a long-press on a row of the page switcher; in the terminal it did not exist.
+
+  Now the page's own title is the door, because that is where you are already looking when the name is wrong.
+  Click the title on the desktop and it becomes an input, prefilled and selected, committing on Enter or on a click away and restoring on Escape.
+  Tap it on the phone and a name sheet comes up, marked with a pencil so the gesture is findable.
+  In the terminal it is `/rename <new name>`, beside the `/merge` it has always had.
+  Submitting the name a page already has runs no command at all.
+
+  **A journal is offered none of them.**
+  Its slug is its date, so the backend refuses the rename, and an affordance that exists only to be refused is the defect rather than the guard.
+  The desktop title is simply not clickable, a journal title on the phone still means "back to today", and the TUI refuses the argument before it writes anything.
+
+  **The phone's field is a sheet rather than an input in the header, and that is the finding that shaped it.**
+  A focused `<input>` in the page chrome makes WKWebView scroll the document to keep the caret above the keyboard, and what it scrolls away is the header the field is in.
+  That is the journal header riding up, fixed four commits earlier; a `position: fixed` sheet sits outside the document flow and cannot reproduce it.
+
+  **The question before a merge is the app's own dialog now, not the operating system's.**
+  A merge deletes a page and the UI offers no undo for it, which makes it the most destructive thing in the product, and it was being asked through `window.confirm` — the one surface that can take no palette, give no destructive weight and say nothing about which of the two buttons is the dangerous one.
+  The dangerous button is a solid `destructive` fill, Cancel takes focus first, Tab stays inside the card, and the caret returns to whatever the question interrupted.
+  The three page- and block-delete confirmations moved onto it too.
+
+  **A rename succeeding no longer looks like an error on the phone.**
+  "Renamed. Links updated in 12 blocks." used to land in the red alert pill with a warning glyph, because the toast had one tone.
+  It has two, and a success carries the accent colour, a checkmark and a success vibration.
+
+  **Four surfaces had three names for one number, and now have one.**
+  A mention left alone because it names a page that is not being renamed was a `sub-page link` in the terminal, a `namespace link` in both apps and a `namespace reference (they name a sub-page)` in `outl page merge`, and none of the three used the word the product's own glossary defines, which is a **nested page**.
+  `rewritten_blocks` was worse than inconsistent: the terminal called it blocks and the apps called it links, and since one block can carry several mentions, "3 links updated" was not a denser phrasing of "links updated in 3 blocks" but a different, larger-sounding number.
+  `outl_actions::page_summary` owns both nouns now, the apps keep a declared mirror, and a Rust test reads the TypeScript to keep the two spellings equal.
+
+  **Editing `title` in the TUI's property editor is this rename, not a property write.**
+  It used to change the page's name and respell no mention of it, which is the silent half-rename that `page-slug`'s own refusal ("rename the page instead") had been pointing away from, at a feature the terminal did not have.
+
+  **One thing to know about renaming, on every client:** a page keeps the node id derived from the slug it was *created* under, so opening the **old** name afterwards writes that name back onto the page and flips the rename over.
+  A stale `[[link]]`, a Recent row or a script is enough.
+  The TUI is where that was one keystroke away, so it repoints what it remembers by file name, and only onto a file that is really on disk.
+
+- **A backlink is editable where it is cited, on every client.**
+  A backlink row shows a block that lives on another page, and it used to be a destination: you acted on it by *leaving*, and the page that assembled the references was gone.
+  Click it, tap it, or press `i` / `Enter` on it, and you edit that block in place.
+  Task state, delete, indent, outdent, move up / down and `o` / `O` all work there too, each landing on the citing block on its **own** page.
+  `g D` is the one that does not cross over to the phone: mobile's long-press sheet has no mark-done row, so you tap the checkbox through to DONE instead.
+  Opening the source page stays one gesture away on the desktop and the phone, on the group header rather than on the row.
+  The TUI has no such gesture at all — not the header, not a click, not `Enter` — so getting to the page a row's block lives on is `Ctrl+P` and the page name, which is why its column reads `Partial`.
+
+  The daily shape of the graph is the reason.
+  A journal day accumulates `#fup` lines and `[[person]]` mentions, and the page they point at is where you read them together.
+  Checking one off or fixing a typo cost a navigation away from the one view that assembled them, and a navigation back.
+
+  **The TUI already did all of this, and its mechanism is what changed.**
+  It used to render the source page's whole `.md`, write it, and let `reconcile_md` infer which ops that implied.
+  Under concurrency that is not the same operation: it depends on markdown matching to decide which block your text belongs to, where an op *names* the block.
+  So all three clients now reach one shared mutation path by block id, and `apply_to_backlink_source` plus the seven `Focus::Backlink` branches in `structural.rs` were deleted rather than ported.
+
+  **A cross-page edit refuses rather than putting your text somewhere else.**
+  A backlink's block id comes from the `.md` on disk, so on a page whose sidecar is missing or misaligned it can name no live block — a fresh import, a page a peer shipped without a sidecar, a `vim` edit nothing has swept yet.
+  The ordinary edit recovers from that by appending your text at the end of the page, which keeps it visible on the page you are reading and moves it to a page you are *not* looking at here.
+  The backlink path propagates the error instead, and you are told.
+  A source page that has stopped syncing is refused before anything is written too, and the gate sits in a different place on each side.
+  The TUI asks in `commit_backlink_mutation`, the one place every gesture in the panel commits through, so every one of them refuses.
+  The GUI clients ask inside `edit_backlink_block`, so the text edit refuses and the structural gestures write the op and say nothing — they name a block id instead of applying to text, so a peer still converges through the op log and what stays behind is the local `.md` of a page you are not looking at.
+  That notice gap is recorded in `docs/clients.md`.
+
+  Two limits are deliberate and worth knowing.
+  Indent, outdent and move have **no visible result** on a desktop or mobile row: it draws one flat block, its siblings and children are not on screen, and the effect lands on another page.
+  They ship anyway, so the three clients agree on what a chord does, and this paragraph is where the cost is written down instead of a nudge you would read once.
+  And creating a sibling does not put the cursor in it, because the new block cites nothing and so is a backlink of no page that no row will ever render — unless the page cites *itself*, where the block really is in the outline in front of you.
+
+  Namespace-mention rows stay read-only: that list is capped and answers a different question.
+
+  Per-client reach is `Capability::BacklinkInlineEdit` in `docs/client-parity.md`; the contract is `docs/clients.md` → "Editing a backlink where it is cited".
+
 - **Arrow keys walk between blocks while you are typing, on every client.**
   `←` at the start of a block lands at the end of the one above, `→` at the end lands at the start of the one below, and `↑` / `↓` on a block's first or last line carry your column over.
   The outline reads as one continuous document, so holding `←` walks back through the page without ever leaving Insert.
@@ -36,7 +252,138 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   And the target is resolved **before** anything is awaited, because a `preventDefault` only counts during the synchronous dispatch; a handler that committed first and looked for a neighbour after had already let the browser move the caret.
   `BlockRow.caret-nav.test.tsx` fails when either is removed.
 
+- **A sidecar that describes a different page is now reported instead of being used in silence.**
+  `read_page_outline` carries the verdict on `PageOutline.sidecar_identity` (`Absent`, `MatchesPage`, or `NamesAnotherPage { page_id }`), plus one `tracing::warn!`.
+  A page's block ids come from the `.outl` beside its `.md`, and nothing ever compared the two ids.
+  The read zips the parsed markdown against `sidecar.blocks` **by position**, so a sidecar belonging to another page root hands out ids naming another page's blocks, or a generation of this one the tree no longer holds under its root.
+  On the maintainer's own graph that is 1,775 of 3,390 sidecars, left by a Roam re-import that moved the previous generation of the graph to the trash and re-projected none of the `.md` / `.outl` pairs.
+
+  **It reports and never refuses, and that is the design rather than caution.**
+  This read is on the page-open path of every client, so an `Err` would trade a stale page for no page at all.
+  And `build_backlink_index_from_disk` skips a page whose read fails, so refusing would take 1,775 pages' `[[ref]]`s out of the backlinks panel the mismatch was noticed in.
+  That is invariant 8's mirrored pair, arrived at by fixing the half that was reported.
+  There is also nothing to refuse *for*: opening a page re-projects it, so the condition is already draining and the only thing missing was being able to watch it happen.
+  `tests/sidecar_identity.rs` is the net, and it asserts the no-refusal half on all three shapes a page with nothing on disk takes.
+
+- **`/quote` on the desktop turns the block you are typing in into a blockquote, and back.**
+  Until now no user, on any client, could toggle one: a quote was authored by typing `> ` at the front of the block and nothing else wrote it for you.
+  The backend has been live and tested the whole time (`outl_actions::block::toggle_quote`, the `toggle_quote` command, registered in **both** GUI clients' handler lists), and nothing called it.
+  `toggleQuote` in `@outl/shared` was the only client-side route to it and had no caller either, while `docs/desktop-ux.md` and `docs/mobile-ux.md` both described their client as going through it.
+
+  The row rides the inline `/` menu under a reserved sentinel `plugin_id`, the same escape hatch `/upload` and `/date-today` already use for a core feature with no chord.
+  A chord is what it cannot have: that needs an `Action` in `outl-shortcuts`, and both `support()` and `defaults.rs` sit at their recorded file-size baseline, so declaring one would mean raising a ceiling to carry a gesture nothing has asked for.
+  `outl_actions::quote::toggle_quote` owns both directions and the ordering against a task marker, so nothing on the client side reads or writes the prefix.
+  An externally authored `"> TODO foo"` therefore normalises to the canonical `"TODO > foo"` over two toggles: the first strips the quote and leaves `"TODO foo"`, the second puts the marker back in canonical order.
+
+  **The TUI and the phone still have no gesture, and that is now written down** as `Capability::BlockquoteToggle` in `docs/client-parity.md`.
+  Recording it needed a client rather than just a verdict.
+  `no_capability_is_out_of_reach_on_every_client` rejects a capability nobody reaches, and the `CLI_ONLY` exemption would have been a false reason here, because no `outl` subcommand and no MCP tool toggles a quote either.
+  So the gap had nowhere to be recorded until something reached it, which is how two documents came to describe a route with no caller on it.
+  Both lesser states carry one sentence, naming the two characters that stand in for the gesture.
+
+### Changed
+
+- **`:dev` and `:sha-…` images are built only for commits that change the server.**
+  `docker.yml` used to rebuild ~685 crates cold on both architectures for every push to `main`, docs included.
+  It now builds when a commit touches the crates the `outl` binary is made of, a manifest, the lockfile, the toolchain or the Docker files, so `:dev` is the newest such commit rather than always the tip of `main`.
+  A `v*` tag still always builds ([Self-hosting → tags](docs/self-hosting.md#the-published-image-and-what-its-tags-mean)).
+- **CI moved jobs that compile nothing, and `test (macos)`, to free GitHub-hosted runners.**
+  The repo is public, so `rustfmt`, `cargo-deny`, `frontend`, `hygiene`, the tag prune, the Docker manifest merge, `swift-tests`, the TestFlight upload and the post-merge `test (macos)` cost nothing there.
+  Rust caches save only from `main`, the release legs use `rust-cache`, and `test (linux)` stops repeating the suites `sync` already runs.
+  [CI runners and cost](docs/ci-runners.md) has the numbers.
+
+- **Existing pages were re-checked against the code, and the claims that no longer held were corrected.**
+  The CLI, MCP, TUI, desktop, mobile, sync, plugin, theme, shortcut and format pages each went through a pass that ran the command or read the source.
+  Mobile docs no longer describe iCloud as the iOS storage choice.
+  Cross-page links and anchors in `docs/`, `README.md` and `CONTRIBUTING.md` were checked, and the broken ones now point at the new TUI pages.
+  Every page in `docs/` is reachable from the index.
+
+### Removed
+
+- **A snapshot body stayed decoded in memory for the whole GC scan to feed an accessor nobody called.**
+  `snapshot::gc::Survey::into_best` and the private `best` field behind it are gone.
+  `survey()`'s own doc says "exactly one decoded body is resident at a time: the running best", which is true and was the cost.
+  On a 2,500-page workspace that body is around 13 MB, held across the entire directory scan, and the only reader of the field was an accessor with no caller anywhere.
+  Its doc claimed to be `read_best_from_disk`'s directory-scan half, "one owner, so the selector and the GC cannot develop separate opinions about which file matters".
+  That stopped being true when `read_best_from_disk` moved to `select::adopt_order` with its own header-ranking decode loop, so the two already ranked independently and this was the orphaned remnant of the design the comment described.
+
+- **Three more `pub` items and seven icons with no caller.**
+  `OffsetIndexSet::ts_iter` allocated a `Vec` of every `(actor, ts)` in the log, an `O(total ops)` read whose filtered siblings are what the sync census deliberately uses instead (invariant 15).
+  `sidecar::gc::Survey::reclaimable_bytes` summed what `prunable()` already returns.
+  `EditBuffer::move_word_right` was the unimplemented half of a symmetric pair: no key path in the TUI reaches an `EditBuffer` word motion at all.
+  The doc on `move_word_left` says so now, so restoring the right-hand half for symmetry puts back exactly what came out.
+  `ClockIcon`, `LinkIcon`, `PinIcon`, `ListIcon`, `HashIcon`, `IndentIcon` and `OutdentIcon` leave `@outl/shared/icons`; their neighbours in the same file are all imported by a client, so the module stays.
+
 ### Fixed
+
+- **A Visual range holding a parent and its children no longer scrambles when you move it.**
+  The range is a flat slice, and moving each block in it dragged the children out of their parent.
+  A move now acts on the roots of the selection, so the subtree travels whole.
+  A range whose roots have different parents, or that already sits at the edge, moves nothing instead of half of itself.
+  The TUI, the desktop and mobile share the rule (`rangeMoveTargets`, over `outl_md::outline_ops::rotate_siblings` on the TUI side).
+- **In the TUI, `c` hit the wrong block after a move.**
+  The flat index to block id map was only rebuilt on load and save, so a move left it pointing at the old neighbour and fold toggled that one.
+  The move rotates the map with the tree now, and a reconcile realigns it.
+- **In the TUI, a move at the bottom edge threw away redo.**
+  The undo snapshot was taken before the move knew it was legal, and taking one clears redo.
+  It is taken once the move is known to land.
+- **Desktop: the moved row scrolls back into view, and a move no longer acts on the zoom root.**
+  Zoom is view state, so moving the root would have shifted a block that is drawn nowhere.
+
+- **The journal header stopped riding up under the status bar on iPhone.**
+  The top chrome drew where it belongs, then sat under the clock and the Dynamic Island, and from there every drag moved the whole page back and forth beneath it.
+  Measured frame by frame on a 7-second screen recording: the column travelled 158 device pixels, about 53 points, which is what `max(var(--safe-area-inset-top), 12px)` loses when the inset goes away.
+  That is what it looks like. It is not what happens.
+
+  **The WKWebView scrolls the document itself, and the header is part of the document.**
+  The inset was right the whole time (62px on an iPhone 17 Pro simulator, applied as the header's `padding-top`, header 121px tall in both states).
+  What moved was the page: with a block focused, `document.scrollingElement.scrollTop` reached 384 while `scrollHeight === clientHeight === 874`.
+  No CSS overflow can produce that, so `overflow: hidden` does not stop it, and neither does `position: fixed` on `#root`, because iOS moves fixed boxes with the visual viewport.
+  WebKit does it to keep the caret above the keyboard, which is the behaviour you want while typing.
+  The leftover is the bug: a scroll that is never put back parks the chrome under the clock for the rest of the session.
+
+  The shell now states both halves.
+  `html, body { overflow: hidden }` says the only scroller is the outline, which is what stops a box that grows from pushing the chrome off on its own.
+  `lib/document-scroll-lock.ts` returns the document to the origin whenever nothing is focused for text entry, and keeps its hands off while a text field owns the scroll.
+
+- **A ` ```rust ` fence could escape its sandbox on Windows and reach any file the app can.**
+  [RUSTSEC-2026-0587](https://rustsec.org/advisories/RUSTSEC-2026-0587) (GHSA-f2pq-268w-886c, severity high) is a full WASI filesystem sandbox escape.
+  Wasmtime split a guest path into components and handed each to the OS layer on its own.
+  So `./C:foo` parsed as one ordinary component named `C:foo`, and a layer down that was read as the drive-relative path `C:foo`, which goes through ambient APIs instead of the sandboxed directory.
+  A fence with read access could read anything the host process can read, on any drive.
+  With write access it could create, overwrite and delete outside the sandbox too.
+  `wasmtime` and `wasmtime-wasi` 50.0.2 → **50.0.3**, which needed no code change.
+  The workspace policy is to take the latest major a bump compiles cleanly against, and 51.0.0 does not: it requires `libc` 0.2.191, which dropped iOS items that `netdev` 0.46.3 (under iroh) still names, so the mobile iOS build stops compiling.
+
+  **This reached three of the four clients.**
+  `lang-rust` is a default feature of `outl-exec` and expands to `wasm`, and the CLI, the TUI and the desktop all take `default-features = true`.
+  So all three link `wasmtime-wasi` on every platform they ship to, Windows included.
+  Mobile takes an explicit feature list rather than the defaults and never linked it.
+  The exposure matters here for the reason `lang-lisp` is not a default: **a fence body is not always written by the person running it.**
+  A block that arrived over iroh, through `outl import`, or from an agent over MCP is exactly the untrusted input this sandbox exists to contain.
+
+- **A ` ```rust ` fence failed instead of recompiling when its cache slot was not a file.**
+  The runtime decided "the cached `.wasm` is good" from `path.exists()` and a non-zero length, which a *directory* at that path satisfies on macOS and Linux (64 bytes on APFS, 4096 on ext4).
+  So the read below it failed the user's execution where a recompile was the right answer.
+  `outl_exec::wasm::cache::is_fresh` already asked `is_file()` and already owned this question; the runtime had a copy of the check instead of a call to it, and that copy is the half that drifted.
+
+- **Opening a `[[ref]]` whose page could not be written said nothing, on either client.**
+  `open_ref` resolves or creates the page in the op log and then writes `pages/<slug>.md`, and when that write fails the backend emits `ref-projection-failed` so the client can say the link is not visible to peers yet.
+  Nothing listened, on either client, since the event shipped in 0.8.0.
+  So the ref landed in the block, the page existed only in the log, and the failure reached a `tracing` line and stopped there.
+  The desktop routes it to the error toast now, in the backend's own words, beside the async writer's refusal it already reported.
+  Mobile routes it to its error surface in the same change, through `listenForRefProjectionFailed` in `Journal.listeners.ts`.
+  Neither client's listener is covered by `docs/client-parity.md`: `ref-projection-failed` has no `Capability` row, so nothing contradicts a stale claim about who listens.
+
+- **TUI: the editor opened on a deleted block and lost what you typed into it.**
+  Press `i` on a backlink row whose block a peer had deleted, type, press `Esc`, and the commit refused — the text was gone and the only sign was a status line.
+  The entry gate asked `block_text`, which answers from the content cache or the Yrs doc, and **neither consults the trash**: the text survives a delete inside the document, so a trashed block read as an ordinary one.
+  The gate asks `is_trashed` as well now, so the refusal arrives *before* you start typing instead of after, in the same words the commit would have used.
+  Found while writing a test about the wording.
+
+- **Desktop: `o` / `O` on a backlink row added an empty block to the page you were reading.**
+  `NewBlockBelow` / `NewBlockAbove` read the open page's id and had no backlink branch, so a gesture aimed at a block on another page created a block at the end of the page in front of you, under a cursor that was not there.
+  The branch comes before that read now, and the sibling is created on the cited block's own page.
 
 - **TUI: `Home` and `End` moved the whole block, not the line the cursor was on.**
   Identical for an ordinary single-line block, which is why it went unnoticed; inside a block with soft newlines — a fenced code block — `Home` jumped to the top of the fence while its own doc comment already said "line".
@@ -58,7 +405,7 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   Nothing enforced it: ~20 call sites write `selectedBlockId` directly (a row click, `onStartEdit`, a zoom, every `create_block` reply, the picker, the task and reminder panels), each had to remember to clear the other field, and most did not.
   So the hover was one door of several, and the mouse was simply the easiest to walk through by accident.
 
-  **`backlinkCursor()` (`lib/store.ts`) is the mechanism now**, and every reader goes through it, the highlight included — a stale id painting a second accent bar is the visible half of the same bug.
+  **`backlinkCursor()` (`lib/cursor-region.ts`) is the mechanism now**, and every reader goes through it, the highlight included — a stale id painting a second accent bar is the visible half of the same bug.
   The outline wins because releasing it is the deliberate act: the two handlers that cross the separator write `selectedBlockId` to `null` in the same breath, so no other writer has to know the rule exists.
   The `onMouseEnter` is gone; the hover affordance is the row's `hover:bg-…`, which costs no state.
 
@@ -81,8 +428,36 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   The desktop takes both, and with the backlinks key it also gains a half it never had: `namespace_children` hangs off `title::`, so a rename under the same slug now refetches.
   The TUI needed no change — it holds `backlink_index` and keeps the old one live until a rebuild lands, which is the same rule in a client with no Solid in it.
 
-  `navigation/page-key.parity.test.ts` reads **both clients' sources** and refuses the shape itself, with a declared exception per file and a reason: `installPageChangeEffect` must re-run on every reply (it repairs a selection whose block left the tree), and two backlinks refetches are not navigation decisions at all.
+  `navigation/page-key.parity.test.ts` reads **both clients' sources** and refuses the shape itself, with a declared exception per file and a reason: `installPageChangeEffect` must re-run on every reply (it repairs a selection whose block left the tree), and the desktop's one fetch owner re-asks for four reasons that are not navigation decisions at all.
   A first version of that guard paired the shape with "but the file imports the key" and passed against a file holding both, which is the regression rather than the fix.
+
+- **Desktop: holding `Alt+↑` or `Tab` on a backlink row fired one full workspace rebuild per key repeat.**
+  Every gesture on a row commits, and every commit drops the cached backlink index, so the next `page_backlinks` reads and parses every `.md` in the workspace.
+  Held down, that was one of those scans per repeat, all in flight at once: the latency per keystroke was a wash either way (30.0 ms against 34.1 ms), and the two were ten whole index rebuilds of CPU apart.
+
+  The refresh policy is not what changed, and that was measured before it was ruled out: `BacklinkRefresh::PatchPage` on the structural gestures would pay 25 ms on the IPC thread — the thread that accepts keystrokes — for every *single* gesture, to fix the burst case.
+  `outl-tauri-shared/tests/backlink_commit_cost.rs` carries both tables.
+
+  `trackBacklinks` now coalesces instead, and it moved to `lib/backlinks-fetch.ts` to own that: a burst is **one scan in flight plus one queued**, whatever the repeat rate.
+  The trailing scan is not droppable — each repeat is a real mutation, so the rows genuinely changed and the last answer has to be fetched.
+
+  **It takes no argument now, and that is the fix as much as the queue is.**
+  It used to be handed the promise (`trackBacklinks(pageBacklinks(slug))`), which puts the IPC call on the wire before the one owner is reached, so there was nothing left to coalesce and nothing could ask for it.
+  Naming no page also closed a stale-rows path that was reachable without a held key: `BacklinkRowEditor` read the slug *before* its `await`, so navigating during a cross-page save asked about the page the user had just left and drew its rows under the new one.
+  A reply is now checked against the open page through `sameBacklinksKey` — the same `@outl/shared` comparison the fetch is keyed on — so a reply for a page that has been navigated away from, or whose `title::` changed under it, is dropped rather than drawn.
+
+  The section itself is untouched throughout: the pending mark is raised once for the whole chain rather than once per scan, because lowering it in between unmounts and remounts the section inside one tick, taking an open row editor's focus and draft with it.
+  `lib/backlinks-fetch.test.ts` pins the queue and the three rules, `lib/backlink-handlers.cost.test.ts` pins the count through the real handler (a signature cannot bound how many times a caller asks), and `InlineBacklinks.test.tsx` pins the section's **node identity** across a burst.
+
+  **Mobile was never affected** and needs no coalescer: its card refuses a second gesture while one is in flight, and that guard spans the mutation *and* the awaited re-ask.
+
+  Two things came out of measuring the rest of that section.
+  `groupedBySource()` is a plain function rather than a memo, which on a 1,556-row page looked like the obvious cost: it is not, so it was left alone — it runs once per render, zero times on a cursor move or a commit reply, and costs 0.035 ms against a 153 ms mount.
+  The row **highlight** was the real one, and it is the same defect class one ingredient deeper than the earlier `backlinkCursor` fix.
+  It is evaluated once per rendered row and asks whether the section is on screen, which includes `zoomView()` — `focusSubtree(outline, focusBlockId)`, a full page walk — whenever `focusBlockId` names a block the outline has lost.
+  That state lasts exactly one render, because the self-heal that clears it is a `createEffect` and runs after the one that paid for it: 851 ms against 166 ms to mount 1,556 rows over a 688-block page, and 724.7 ms against 2.6 ms for a single cursor move, which is a keystroke.
+  The section now reads the cursor through a `createMemo`, the shape `focus()` and `visualSet` already use, so the walk runs once per render and each row subscribes to one signal instead of five.
+  `InlineBacklinks.cursor-cost.test.tsx` counts the walks instead of timing them: 1 at 40 rows and 1 at 400, against 41 and 401 without the memo.
 
 - **A backlink's breadcrumb was drawn as markdown source.**
   The trail above a nested reference read `#alinhamento [[buser/team/vendas]] internet 0800 [email](https://mail.google.com/mail?authuser=...)` while the citing block right under it read as prose — so the one line on the panel saying *where* a reference lives was the one line written in markup, with a URL eating a row that truncates to a single line anyway.
@@ -326,7 +701,7 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   A commit, a peer refresh, a background poll, a capture into today and a timeline restore are **not** navigations and keep the zoom; a failed open changes nothing.
   The TUI never had this one: it clears the zoom on every view **load** rather than on a comparison.
 
-  The per-client owners are in [`docs/clients.md` → Zoom / focus on a block](docs/clients.md#zoom--focus-on-a-block-roamworkflowy).
+  The per-client owners are in [`docs/client-editing.md` → Zoom / focus on a block](docs/client-editing.md#zoom--focus-on-a-block-roamworkflowy).
 
 - **The iOS widget was a white card, and the Lock Screen control was a button that did nothing.**
   Two separate faults in the same extension, both silent.
@@ -468,6 +843,11 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   The CLI's print macros now drop output on a broken pipe and let the command finish, with the command's own exit status.
   Finishing rather than exiting is deliberate: a mutating command such as `outl doctor --repair` is not abandoned half way because its reader went away.
   Any other stdout error is still a panic and still reported.
+
+- **`outl import … | head` no longer crashes at the final summary.**
+  The import summary was the one print left outside the CLI's closed-stdout guard, because it was written by the `outl-import` crate with the standard `println!`.
+  That crate now returns the summary as text (`ImportReport::human_summary`) and the CLI prints it, so a closed stdout is dropped like everywhere else (OUTL-4).
+  The text is unchanged.
 
 - **TestFlight uploads stopped being refused over export compliance.**
   The app declared `ITSAppUsesNonExemptEncryption = true`, which is not "this app uses encryption" — it is "Apple has approved encryption documentation for this app, and its code is in `ITSEncryptionExportComplianceCode`".

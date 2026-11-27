@@ -11,6 +11,14 @@ That's the spec; don't change it.
 - Quick switcher (`Ctrl+P`) for fuzzy page/journal jumping.
 - Outline panel for current page with inline visible cursor.
 - Inline backlinks rendered below the outline (`B` toggles, `j/k` crosses the separator, `Ctrl+O` flips the sort direction).
+  **One row per citing block plus its children (capped at `outl_actions::SUBTREE_MAX_DEPTH`, always expanded), and every row is editable where it is cited** — `i` / `Enter` edits the text, and task state, `g D`, delete, indent, outdent, both moves and `o` / `O` all act on that block on its own page.
+  Recorded as `Capability::BacklinkInlineEdit` → `Full` on every client.
+  `g o` on a row opens the page its block lives on, at the block above it (`actions/nav/backlink_context.rs`, `Capability::BacklinkOpenContext`).
+  It flushes the pending save, writes `outl_actions::unfold_ancestors` from the citing block (its parent if that is gone), opens the source page **without creating it**, and only then selects the parent by id, because `index_for_path` ignores folds and a path taken before the unfold lands on a hidden row.
+  A top-level citing block opens the page alone; a vanished one says the catalog's `refusal::stale_backlink_block_unchanged_refusal` sentence and still opens the page.
+  Outside the panel the chord only explains itself in the status line.
+  Neither the header (a styled `Line` with no `block_starts` entry), nor a click (refused below the outline), nor `Enter` (it enters Insert) opens the page; `g o` is the door.
+  The mechanism for the edits themselves is under "The commit pipeline this crate does not use yet" below.
 - Nested pages listed below the backlinks (`os` shows `os/linux`, `os/linux/debian`) — **read-only**: `j`/`k` stop at the backlinks section, so opening one goes through the picker (`Ctrl+P`).
   Recorded as `Capability::NestedPages` → `Partial` in `outl_shortcuts::capability_support`, and the section header says so rather than leaving the user guessing.
 - Block references and embeds: `((blk-XXXXXX))` resolves to the source block's text + page icon.
@@ -111,12 +119,20 @@ This section captures only the **architectural / TUI-specific behaviour** a cont
   A one-shot enum (mutually exclusive with `pending_chord`) consumed by the next `Char(c)` keystroke.
   Any other keystroke cancels.
 - **`*` / `#` reuse the workspace search.** `search_word_under_cursor` extracts the word the cursor sits on (whitespace-bounded), opens the `/` overlay machinery, accepts the first hit, persists the rest into `last_search` so `n` / `N` walk them.
-- **Sidebar intercept.** With the sidebar open (`\` / `Ctrl+E`), `j` / `k` move the row selection, `Tab` cycles the section (Today / Pinned / Recent / Calendar), and `Enter` opens the focused page. `d` on a **regular page** arms a `delete page '<title>'? y/n` confirmation in the status line (`App::pending_sidebar_delete: Option<PendingSidebarDelete>`); `y` / `Y` confirms and runs `outl_actions::delete_page` + `remove_page_projection` + `spawn_index_rebuild`, navigates to today if the deleted page was current, and announces to peers. Any other key cancels (and is swallowed, matching the `pending_input_op` contract). The same prompt carries `/merge` (see "Merge" below). Calendar rows are a no-op, and journals pinned/recent are excluded, so only regular pages can be deleted from the sidebar. The `g d` chord (Normal mode) routes through the same confirmation flow via `App::delete_page_from_chord`: with the sidebar focused it delegates to `sidebar_delete_current`, otherwise it arms the confirmation against the current page (refusing journals).
+- **Sidebar intercept.** With the sidebar open (`\` / `Ctrl+E`), `j` / `k` move the row selection, `Tab` cycles the section (Today / Pinned / Recent / Calendar), and `Enter` opens the focused page. `d` on a **regular page** arms a `delete page '<title>'? y/n` confirmation in the status line (`App::pending_page_action: Option<PendingPageAction>`); `y` / `Y` confirms and runs `outl_actions::delete_page` + `remove_page_projection` + `spawn_index_rebuild`, navigates to today if the deleted page was current, and announces to peers. Any other key cancels (and is swallowed, matching the `pending_input_op` contract). The same prompt carries `/merge` and the name collision `/rename` can hit (see "Merge" and "Rename" below) — `App::confirm_pending_page_action` is the one fork between the three, and `crate::pending_page_action` owns why they share one slot. Calendar rows are a no-op, and journals pinned/recent are excluded, so only regular pages can be deleted from the sidebar. The `g d` chord (Normal mode) routes through the same confirmation flow via `App::delete_page_from_chord`: with the sidebar focused it delegates to `sidebar_delete_current`, otherwise it arms the confirmation against the current page (refusing journals).
+  The tail the merge and the rename share once their ops are in the log — the projection order, the invalidated undo entries, the remembered paths, both summaries — is `actions/page_commit.rs`, not either feature's module.
 - **Visual range capture.**
   Every Visual exit (`Esc`, `y`, `d`) routes through `remember_visual_range` so `g v` can restore the last range.
-- **Visual range reorder (`Alt+↑` / `Alt+↓`).**
-  `move_{up,down}_visual_range` drag the whole selection among its siblings — mirror of the single-block `Alt`+arrows in Normal (the plain arrows extend the range, so `Alt` is what separates reorder from grow).
-  They loop `move_{up,down}_at_path` (`lo→hi` for up, `hi→lo` for down) and follow the selection one row; if the leading block can't move (already first/last sibling) the op aborts before the rest of the range scrambles against itself.
+- **Block moves (`K` / `J`, `Alt+↑/↓`, `Ctrl+Shift+↑/↓`).**
+  Normal, Visual and Insert share `is_move_chord` (`Alt` without `Ctrl`, or `Ctrl+Shift`), because a terminal that does not deliver `Ctrl+Shift+↑` still has `Alt+↑`.
+  `actions/block/move_block.rs` owns the single-block move and `App::rotate_run` is the one place the outline half touches the AST, over `outl_md::outline_ops::rotate_siblings`.
+  `rotate_run` owns three things a bare rotate does not: the zoom guard, the undo snapshot taken only once the move is known to be legal (`snapshot_for_undo` clears redo, so a press at the edge must not take one), and rotating `id_by_flat` in step with the AST, which is what keeps `c` folding the block under the cursor.
+  `read_flat_ids` / `adopt_flat_ids` realign that map after a reconcile, since undo restores the AST without touching it.
+  In Insert the move keeps the same `NodeId` and the unsaved text, and closes an open autocomplete popup.
+- **Visual range reorder.**
+  `move_{up,down}_visual_range` rotate the range as one unit through `rotate_run`, so a parent selected with its children moves whole.
+  Roots with different parents, or a range at the edge, refuse instead of scrambling.
+  Anchor and cursor are found again by path, so the same blocks stay selected.
 
 ### Undo / redo (`u` / `Ctrl+R`)
 
@@ -132,14 +148,22 @@ One contract, and it was the alternative:
   The regression net is `undo_on_another_page_keeps_the_snapshot`, `repeated_undo_on_another_page_never_drains_the_stack`, `redo_on_another_page_keeps_the_snapshot`, plus `undo_on_its_own_page_still_consumes_the_snapshot` so the guard cannot pass by blocking everything.
 
 - **A cross-page op snapshots the page it changes, not the page on screen.**
-  `snapshot_page_for_undo(path, page)` is the sibling of `snapshot_for_undo`, and `apply_to_backlink_source` calls it once for all seven structural ops reachable from the backlinks panel; `toggle_todo_backlink` calls it on its own path.
+  `snapshot_page_for_undo(path, page)` is the sibling of `snapshot_for_undo`, and **`App::commit_backlink_mutation` is the one caller**.
+  Every chord reachable from the backlinks panel goes through it — the text edit, `Ctrl+T`, `g D`, and the seven structural ops — so recording it once covers all of them instead of each branch remembering to.
   The snapshot carries the *source* page's path, so `top_applies_here` only lets it be restored once the user opens that page — pressing `u` while still on the referencing page reports `no undo for this page` and keeps it.
   This is why the guard above had to land first ([#431](https://github.com/outlmd/outl/issues/431) depends on [#430](https://github.com/outlmd/outl/issues/430)).
-  `toggle_todo_backlink` used to document the opposite ("undo in this view shouldn't silently flip TODOs in a different file"), which was correct while a popped snapshot was applied blind.
+  The `.md`-first `g D` used to document the opposite ("undo in this view shouldn't silently flip TODOs in a different file"), which was correct while a popped snapshot was applied blind.
   That is root `CLAUDE.md` invariant 10 item 4: the exemption outlived its premise.
   `selected` / `cursor_col` are zeroed, because they index a page the user was not looking at.
+  It takes the snapshot itself rather than through `CommitHooks::record_undo`, because that hook hands over a rendered `String` keyed by `NodeId` while this stack is keyed by `view_path`.
 
-**Still not covered**: `commit_insert` on an `EditTarget::SourcePage` records nothing and is the last instance of the old reasoning. Neither `undid` nor `redid` says *what* came back, which is [#438](https://github.com/outlmd/outl/issues/438).
+- **The caller owes the "did anything change" question**, because the snapshot is unconditional and pushing one clears `redo`.
+  A boundary no-op — moving the first sibling up — would otherwise bury the displayed page's history under a foreign entry.
+  `commit_insert` gates on `new_text != original_text`; the structural branches in `actions/block/structural.rs` ask the **tree** (`has_previous_sibling` / `has_next_sibling` / `can_outdent`) before committing.
+  `move_up` / `move_down` report a boundary as `Ok(())`, so without that they would snapshot; `indent` / `outdent` return an `Err` there, which is history-safe but names a `NodeId` in the status line, and no outl surface shows a user a block id.
+  Net: `a_boundary_no_op_leaves_both_history_stacks_unchanged`, `outdenting_a_top_level_backlink_says_nothing_and_records_nothing`.
+
+**Still not covered**: neither `undid` nor `redid` says *what* came back, which is [#438](https://github.com/outlmd/outl/issues/438).
 
 ### Trash (`/trash`)
 
@@ -169,7 +193,25 @@ Four contracts, each of which was the alternative:
 - **Projection is the CLI's order.** The mutation runs once, then `commit_page` (an empty mutation, for its guarded projection and announce) on every `touched_pages` slug through `CaptureCommit`, and the source's `.md` is removed only once the target itself projected. A withheld projection is classified like the trash restore's: `AheadOfLog` carries `refusal::ahead_of_log_notice`'s sentence, and a retryable one is said once too, because the source file stays behind in that case.
 - **The undo and redo entries of every touched page are dropped, and that is the point.** A snapshot of the target from before the merge, restored by `u`, would render the merged blocks away and reconcile that as a delete. The status line says `can't be undone here` up front rather than leaving `u` to do something surprising.
 
-There is no rename prompt: this client has no page rename. When one lands, `ActionError::PageExists` is the signal to arm this same confirmation, with `rename_or_merge` behind the `y`.
+The rename shares the prompt: `/rename` onto a taken name arms it with `PageAction::RenameCollision` and `rename_or_merge` behind the `y`, landing back in `App::finish_merge`.
+
+### Rename (`/rename <new name>`)
+
+`actions/page_rename/` renames the open page and respells every mention; the rename itself is `outl_actions::rename_page` (RFC 0557).
+The slug is `slugify(new_name)` and the title is the trimmed input, the same split the Tauri command layer makes — including `slugify`'s `untitled` fallback for a name that folds to nothing, because a TUI-only refusal there would be this client declining what the GUIs accept.
+
+**Only the collision asks.** A rename onto a free name runs on the keystroke (rename it back and you are where you were); `ActionError::PageExists` becomes the shared `y/n`.
+
+Four contracts, and each one is a silent corruption rather than an error:
+
+- **`flush_pending_save()` first, then the view moves.** `persist` renders `self.page` to `self.current_path()`, so a `View::Page` left on the old path recreates `pages/<old>.md` on the next keystroke and reconciles it back into a page — and `current_slug()` is the file stem, so every downstream reader is stale until the view moves. `land_on_page_or_today` never opens the page by slug, for the reason the merge gives.
+- **`recent_paths` and `last_search` are repointed** (`App::repoint_remembered_path`). The sidebar's Recent rows open by path and the persisted hits carry one, and one `Enter` on a stale row is RFC 0557 known limit 5: `open_or_create` writes `page-slug = <old>` onto the renamed page and silently undoes the rename. The merge forgets the source's path through the same helper, which it also needed and did not have.
+- **Undo and redo are dropped over `touched_pages` *plus* the old slug.** A `HistorySnapshot` is keyed by `view_path` and `restore_snapshot` refuses a mismatch, so a stale entry is inert *until the old path comes back* — at which point restoring it writes a pre-rename render to a file that reconciles the rename away.
+- **The summary reports `skipped_namespace_refs`.** `rename_page` leaves `[[old/child]]` alone on purpose; a summary that drops the count leaves the user with mentions they cannot see were not updated.
+
+**`title::` is a rename, not a property.** `App::write_page_property` is the single owner of that fork and both doors onto a page-level property go through it — the `g p` overlay's Page scope and `/prop-page <key> <value>`. Writing `title` into the AST changed the page's name and respelled no `[[mention]]` of it, which is the silent half-rename `page-slug`'s own refusal ("rename the page instead") already points away from. The slug does **not** move: `rename_page` takes the two names separately. Emptying it is refused rather than leaving the page nameless, because `rename_page` has no way to express a blank title.
+
+Recorded as `Capability::PageRename` → `Full` on all three columns. `Full` on this client although there is no chord and no clickable title, because `PageMerge` reaches the same backend by the same mechanism (a slash command plus a `y/n`) and is `Full` — two rows disagreeing about whether a `/` command delivers a capability is the drift the catalog exists to remove.
 
 ### Properties (`g p`)
 
@@ -182,6 +224,7 @@ Three contracts worth knowing before touching it:
   `set_property_on_current_block` / `set_property_on_page` write the AST, and the two only meet at a save boundary — reading the tree would list a value the user cannot see in the outline and would drop the one they just typed.
   This is the same trap `actions/reminders.rs` documents for `g r`.
   `outl_actions::property::page_properties` is therefore **not** the reader here; the structural-key predicate it uses (`outl_actions::tree::is_page_model_key`) is, so `page-slug` / `page-kind` are filtered out of the list and refused on create.
+  **`title` is not one of those keys and must not become one**: it is listed and editable, and the write goes through `App::write_page_property` → the rename, because changing the name without respelling every `[[mention]]` is the half-rename that refusal points away from. See "Rename" above.
 - **Key completion is `outl_actions::known_keys`, snapshotted on open.**
   Frequency-ranked, one owner shared with the GUI clients.
   Snapshotted because the overlay owns the keyboard while it is up, so no key can appear mid-session; `open_properties` calls `flush_pending_save()` first so the catalogue isn't one coalesced edit behind.
@@ -546,7 +589,7 @@ This means concurrent `outl serve` is OK — both go through the same reconcile 
 The GUI clients run the same pass.
 It is a detached background thread on purpose: a snapshot walks the whole workspace and forks `git`, which on a large graph is seconds, so it must never sit on the event loop, a commit boundary, or the quit path.
 Don't "improve" this by hanging it off the idle tick or `flush_pending_save` — the interval floor is read back out of the git history, so a session that ends before a snapshot simply gets one on the next launch.
-Policy + the "which client snapshots" table live in [`docs/clients.md` → Automatic backups](../../docs/clients.md#automatic-backups).
+Policy + the "which client snapshots" table live in [`docs/client-sync.md` → Automatic backups](../../docs/client-sync.md#automatic-backups).
 
 ## The commit pipeline this crate does not use yet
 
@@ -556,7 +599,93 @@ It takes `&mut Workspace`, so this crate *can* call it.
 **One path here already does**: the capture drain (`actions/lifecycle/capture.rs`), whose `CaptureCommit` is this crate's first `CommitHooks` impl.
 It is the model for the rest.
 
-The editing path does not, yet.
+**A second does**: every mutation reachable from the backlinks panel, through `App::commit_backlink_mutation` (`actions/block/backlink_commit.rs`).
+That is the one place a cross-page mutation is committed — the text edit, `Ctrl+T`, `g D`, and the seven structural chords, each one op keyed on the citing block's `NodeId`.
+Its `BacklinkCommit` is `CaptureCommit`'s shape with owned fields,
+plus the `WorkspaceIndex` patch `save_page_with` owes — `/` search, the `((` autocomplete and `((blk-X))` resolution all read that index and **navigation does not rebuild it**, so skipping the patch went stale for the rest of the session.
+The branches in `actions/block/structural.rs` own two things the helper does not: landing an in-flight Insert buffer (it drains the AST save queue and knows nothing about a buffer), and asking whether the op has anywhere to go.
+
+`actions/block/backlink_edit.rs` is **gone**, and with it the last `.md`-first cross-page write in the panel: it rendered the source page's whole `.md` and let `reconcile_md` infer which ops that implied, against root invariant 1.
+One cross-page writer is left on `save_page_with`, and it is about **embeds**, not backlinks: `cycle_embed_source_status` / `mark_embed_source_done` in `actions/block/metadata.rs`.
+That is **scope, not a blocker** — `WorkspaceIndex::resolve_block_ref` returns a `BlockEntry` carrying `id: NodeId` and `source_slug`, both keys a commit needs, and the current code destructures the path pair and discards `entry.id`.
+What a migration owes is the half the backlink path has no equivalent for: the auto-run re-run and the same-page reload those two do after the write.
+
+**`Focus::Backlink { idx, node: Option<NodeId> }` is the cursor: the row, and which block of it.**
+`node` is `None` on the citing block and `Some(id)` on one of its descendants.
+It is an id, not a DFS path: a path into a subtree goes stale the moment a sibling above it is created or deleted, and the descendants never ride the cloned list at all.
+They come from `App::backlink_subtree` (`actions/nav/backlink_nodes.rs`), which reads the `Arc` the from-disk `BacklinkIndex` holds in its side table, so the `Backlink` the panel clones still has `source_block.children` empty.
+(The old `sub_path` was a DFS path into that same field and was dead code for months: both builders shipped it shallow, so `j` never descended. `backlink_target.rs` still pins that the *list* is shallow, structurally, against the workspace tree rather than the index it tests.)
+`j` / `k` walk the **stops** of a row: the citing block, then its descendants depth-first, then the next row.
+A block that cites the page and sits under another citing block is drawn twice and has two stops; `idx` bounds and `count_for_page` stay one per citing block.
+`idx` is positional, so a stale one reads as "nothing focused" rather than as a different row (`actions/block/backlink_target.rs`).
+
+**`o` / `O` on the citing block create the block and do not enter Insert, and `Enter` from Insert inherits that.**
+On a **child** the new sibling lands inside the subtree the panel draws, so Insert opens on it.
+`Focus::Backlink { idx, node }` names a *backlink row*; a brand-new sibling cites nothing, so it is not a row — `view/backlinks.rs` paints the edit buffer on the row whose `idx` matches, and there is none to paint on.
+Entering Insert anyway is what the `.md`-first route did, and it put the caret back on the **citing** block, so the next keystroke edited text the user had not aimed at.
+So the block is created on the source page, Insert is not entered, and the status line names the page plus the limit (`not editable from the panel`).
+**A self-citing page is the exception and it does finish**: the commit's reload has already put the new block in `App.page`,
+so `outline_row_of` finds its row, `Focus` goes back to `Outline` and Insert opens on it —
+the same thing the desktop does, and the alternative was telling a user looking straight at the block that it is not editable.
+`Enter` *from Insert* inherits whichever of the two applies; on a cross-page row that means it commits and drops to Normal rather than splitting.
+Closing that for the cross-page case needs `outl_actions::split_block` plus a focus model that can name a block the panel has no row for, which is a feature rather than a fix.
+Net: `opening_a_block_from_the_backlinks_panel_does_not_enter_insert`, `opening_a_block_above_a_backlink_row_does_not_enter_insert_either`,
+`opening_a_block_from_the_backlinks_panel_still_creates_it_on_the_source_page`, `opening_a_block_on_a_self_citing_page_lands_the_caret_in_it`.
+
+**A refusal in this panel is `outl_actions::refusal`'s sentence, never one written here.**
+`stale_backlink_block_unchanged_refusal` is the half that fits a chord — nothing was typed, so nothing was lost —
+and `commit_backlink_mutation` uses it for the one `ActionError` reachable from an ordinary state (`NotInTree`, which `ensure_live` returns for gone *and* trashed, on a row the from-disk index kept after a peer's delete).
+`ActionError`'s own `Display` names a `NodeId` there, and no outl surface shows a user a block id.
+`enter_insert_backlink` refuses in the same words **before** the edit starts,
+and its gate asks `is_trashed` as well as `block_text`: the text survives a delete inside the Yrs doc, so `block_text` alone let the user type into a trashed block and lose it at `Esc`.
+That entry gate plus `pending_reload` is why the commit arm can use the chord half for every reachable case; the "your text could not be saved" half belongs to a surface with no entry gate (the desktop's strict edit).
+
+**A row whose block is not live is refused *before* the mutation too**, through `App::backlink_block_can_take_the_write`.
+`outl_actions::block::moves` guards with `ensure_in_tree`, not `ensure_live`, and says why: `trash::restore` is a move out of the trash.
+So the four structural chords had no backend gate, and this crate's boundary predicates ask about *position* — a trashed node's parent is `TRASH_ROOT`, whose children are every deletion in the workspace.
+`Tab` re-parented a peer-deleted block under an unrelated deletion, out of `trash::list`'s reach.
+`d d` reported success and cleared `redo`, `Alt`+arrows swapped two deletions, `Shift+Tab` put a ULID on the status line.
+`outl_actions::is_live` is the one owner of the question, and both gates ask it — the entry one in `enter_insert_backlink` and this one — alongside `block::ensure_live`, whose `bool` half it is.
+This crate used to spell the pair out itself (`contains(..) && !is_trashed(..)`), which made it a third opinion on what "live" means, beside the GUI's and the backend's own.
+It sits in the write gate because `commit_insert`'s `SourcePage` arm never goes through `focused_backlink_target_or_report`.
+Net: `backlink_commit/liveness_tests.rs`, on the tree and `ws.log().len()`, plus the three cases the gate must leave alone (a trash restore, an outline indent, a live row).
+
+**A source page ahead of its log is refused *before* the mutation for `Ctrl+T` and `g D`, and for nothing else**, through `App::source_page_can_take_the_write`.
+The criterion is **whether the op's result is computed from the block's logged text** — not whether it is "structural" — and it is `outl_actions::CrossPageWrite`'s, shared with the GUI clients because a drift there means one client refusing an operation the other performs.
+`actions/block/backlink_gesture.rs` holds this client's half of it: the exhaustive mapping from a gesture onto one of the three shapes, nothing more.
+`toggle_todo` / `mark_done` read `block_text`, move a marker and write the result back, while the row the chord was aimed at was rendered from the `.md`.
+So on a frozen page they compute an op from text the user never saw, the projection is then withheld, and the row comes back unchanged while the state walks on invisibly.
+A structural op names a node and converges through the log whatever the local `.md` says.
+**The text edit does not ask, and that is the difference from the GUI clients**: `enter_insert_backlink` seeds the buffer from `workspace.block_text` — the op log — so here the logged text *is* what the user edited.
+The desktop and mobile seed theirs from `link.source_block`, built from the `.md`, which is why `outl_tauri_shared::commands::backlink_edit::edit_backlink_block` does ask.
+Gating the text edit here cost the only unrecoverable thing in the feature.
+`commit_insert` consumes the Insert buffer on its first line, so the refusal dropped the keystrokes and reported a *file* condition (`run outl reconcile`) that named none of it.
+The gate asks `outl_actions::reproject_stale_md`, the same call every open path makes; that method's doc owns why, and the three states it must *not* refuse.
+`report_backlink_projection_failure` keeps the other half: a projection refused *after* a mutation this path did authorise, plus the `Retryable` class.
+Net: `backlink_commit/ahead_of_log_tests.rs`, asserting on `ws.log().len()` and the block's text rather than on the message — including that the text edit **lands**, because the test it replaced asserted the loss as the contract.
+
+**The cursor is re-clamped at the end of every cross-page commit**, not inside the self-citing reload.
+`clamp_backlink_focus` pulls an out-of-range `idx` back into the list and drops to `Focus::Outline` when the list is empty, and it has to run on the path with **no** reload:
+a `d d` on the only backlink of an off-screen page empties the panel, and `Focus::Backlink` over zero rows has no keyboard way out (`j` / `k` both decline a stale `idx` by design, and every chord declines it too).
+Net: `a_cross_page_delete_that_empties_the_panel_returns_the_cursor_to_the_outline`, `an_edit_that_drops_the_last_self_citation_returns_the_cursor_to_the_outline`.
+
+**A descendant the subtree lost is refused, never re-aimed.**
+`backlink_block_of` returns `None` for a `node` the row's stops no longer hold, so `d d` / `Tab` / `Ctrl+T` say the catalog's stale-block sentence instead of resolving to the citing block and acting on the parent's whole subtree.
+Falling back to the citing block is `clamp_backlink_focus`'s job, and it now also runs when `poll_backlink_index_updates` swaps an index in.
+Both gates (`enter_insert_backlink` and `backlink_block_can_take_the_write`) ask `backlink_row_is_live_on(page, block)`: live **and** still under the row's page, the same verdict as `outl_tauri_shared`'s `row_is_live_on`, because `commit_page` scopes the undo snapshot and the projection to that page.
+Net: `actions/block/backlink_stale_tests.rs`.
+
+**The panel's lines are memoised** (`view/backlinks/memo.rs`), because every keystroke redraws and a hub page's panel is ~850 rows plus ~3.5k subtree nodes (invariant 15).
+The key is a hash of what the renderer reads from the rows, the focused row's mode (the live buffer only while it is edited in the panel), width, sort direction and `App::bump_render_epoch`.
+**A writer of `App::index` or `App::theme` must bump the epoch** (page patches go through `patch_index_page`); a stale ref chip is what a missed one looks like.
+A key change rebuilds the whole panel, so `j`/`k` and typing inside a row cost what they did; typing in the outline above no longer builds anything.
+`view::window::visible_window` copies only the on-screen rows out of the memo.
+Net: `actions/block/backlink_panel_memo_tests.rs` (equivalence with the full render, `PanelMemo::builds` for "builds nothing", and a miss per key input).
+
+**One `Tab` mid-edit records two undo entries**, where the `.md`-first route recorded one: the in-flight `commit_insert` snapshots, then the reparent commit snapshots again.
+Both belong to the source page and `top_applies_here` still gates them, so this is finer granularity rather than a leak — written down because it is a behaviour change and `u` now takes two presses to get back past a `Tab` typed into.
+
+The editing path for the page on screen does not, yet.
 `save_page_with` in `actions/lifecycle/persistence.rs` writes the same sequence by hand.
 `render` → `write_atomic` → `reconcile_md` → `index.patch_page` → `spawn_backlink_index_rebuild` → `announce_local_ops`.
 It does that because this crate mutates an in-memory AST and derives ops from the rendered markdown — the inverted direction [issue 263](https://github.com/outlmd/outl/issues/263) tracks.
@@ -631,6 +760,8 @@ src/
 │   ├── exec.rs          # run code block via outl_exec
 │   ├── plugins.rs       # outl_plugins::PluginHost wiring (load, slash dispatch, op-hook sweep)
 │   ├── properties.rs    # the `g p` property editor (key catalogue completion, `[[` in the value)
+│   ├── page_commit.rs   # the tail `/merge` and `/rename` share: projection order, invalidated history, remembered paths, both summaries
+│   ├── page_rename/     # `/rename <new name>`: the rename, and the merge offered when the name is taken
 │   └── overlay.rs       # quick switcher, search, palette, autocomplete
 ├── input/               # key → action routing (normal/insert/visual/overlay)
 │   ├── chord_adapter.rs # crossterm KeyEvent → outl_shortcuts::Chord
@@ -649,6 +780,7 @@ src/
 │   ├── warnings_banner.rs # yellow banner above the outline when the current page has ParseWarnings
 │   ├── backlinks.rs     # inline backlinks section (below outline, ─ rule); `render_crumb_trail` draws the ancestor breadcrumb as markdown, dim on the Line so prose inherits it and a ref keeps its hue
 │   └── namespace.rs     # nested-pages section (below backlinks, ─ rule); read-only, no cursor
+├── pending_page_action.rs # the page action awaiting its `y`: delete, merge, rename collision
 ├── outline_ops.rs       # one-line re-export shim — helpers moved to outl_md::outline_ops so the mobile client can share them
 ├── edit_buffer.rs       # cursor + chars; isolated, well-tested
 ├── editor.rs            # placeholder for block-level editor widgets (not yet built)

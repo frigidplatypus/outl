@@ -260,6 +260,89 @@ pub enum Capability {
     /// everywhere, by design — and not about embedding part of a page,
     /// which is what a block embed is for.
     PageEmbed,
+
+    /// Editing a block in place from a backlink row, without leaving
+    /// the page being read.
+    ///
+    /// Covers the **direct** backlink rows **and the children drawn
+    /// under each** (a citing block's subtree, up to four levels, all
+    /// three clients edit and navigate it), and a verdict here is a
+    /// claim about **nine** operations plus a way to the source page,
+    /// rather than about one surface. The nine: the text edit, task
+    /// state, delete, indent, outdent, move up / down, and creating a
+    /// sibling below / above. Each acts on the referencing block on its
+    /// *own* page, and all three clients perform every one of them,
+    /// which is why `outl-mobile`'s `capability_parity.rs` names every
+    /// command behind this row — creation was the one that went
+    /// unrecorded while mobile shipped a subset and nothing in any
+    /// build could notice.
+    ///
+    /// A one-tap **mark DONE** is deliberately not one of the nine.
+    /// `Action::MarkDone` owns that verdict and declares it `Missing`
+    /// on mobile, whose long-press sheet draws eight rows and no
+    /// mark-done; a capability row claiming it as well would be two
+    /// catalogs disagreeing about one operation, which is the shape
+    /// `outl-shortcuts/CLAUDE.md` forbids.
+    ///
+    /// The namespace-mention rows (`namespace_backlinks`) stay
+    /// read-only: that list is capped, so it is a different surface
+    /// with a different question.
+    ///
+    /// A capability and not an `Action` on purpose. Many chords reach
+    /// it and none of them is *the* chord for it, and
+    /// `Action::ToggleBacklinks` already covers the panel's visibility,
+    /// which is a different fact. Recording this one there would be two
+    /// catalogs disagreeing about one thing.
+    ///
+    /// Indent / outdent / move on a **citing block** still have no
+    /// visible result (its siblings are not drawn and the effect lands on
+    /// a page the user is not looking at). On a **child** they do: the
+    /// subtree is on screen and the next refetch shows the new shape.
+    /// That cost on the root is accepted on every client and written down
+    /// in `docs/superpowers/specs/2026-11-19-backlink-inline-edit-design.md`
+    /// rather than declared `Partial`.
+    ///
+    /// Every client is `Full`. The way to the source page is its own row,
+    /// [`Capability::BacklinkOpenContext`]: the TUI was `Partial` here
+    /// until `g o` gave its panel a gesture that opens it.
+    BacklinkInlineEdit,
+
+    /// Opening the page a backlink row's block lives on, **at** that
+    /// block: the page opens with the row's parent selected and
+    /// centred, and any folded ancestor opened (a write, through
+    /// `outl_actions::unfold_ancestors`).
+    ///
+    /// The capability half of `Action::OpenBacklinkContext`: the action
+    /// is the chord (`g o`, TUI and desktop), this is the gesture every
+    /// client has: the TUI's `g o`, the desktop's click or `Enter` on
+    /// the breadcrumb, mobile's tap on it. It is what the TUI's
+    /// `BacklinkInlineEdit` row used to be `Partial` for: nothing in
+    /// its panel opened the source page.
+    BacklinkOpenContext,
+
+    /// Turning the selected block into a blockquote, or back, in one
+    /// gesture — without typing the `"> "` marker.
+    ///
+    /// **Not about rendering one.** Every client draws a quoted block
+    /// with its own chrome (`split_quote` / `stripQuoteFromTokens` are
+    /// shared), so a row about the visual would say nothing. This row
+    /// is only whether the client has something that *writes* the
+    /// marker for you. That is the half `toggle_quote` owns — and the
+    /// half that normalises `"> TODO foo"` into the canonical
+    /// `"TODO > foo"` on the way through, so an externally authored
+    /// block comes back in order.
+    ///
+    /// A capability and not an [`crate::Action`] because the catalog's
+    /// `support()` match and `defaults.rs` both sit at their file-size
+    /// baseline, so no chord can be declared for it yet — and a chord
+    /// is not what any client reaches it by today. The desktop's route
+    /// is the inline `/` menu, which takes rows that are not actions
+    /// (`/upload`, `/date-today`) by the same sentinel it uses here.
+    ///
+    /// The lesser states name the route that exists rather than
+    /// apologising: `> ` at the front of the block is still a quote on
+    /// every client, and it is the same text this writes.
+    BlockquoteToggle,
 }
 
 impl Capability {
@@ -296,6 +379,9 @@ impl Capability {
         Capability::CrashReportingDisclosure,
         Capability::AboutAndSupport,
         Capability::PageEmbed,
+        Capability::BacklinkInlineEdit,
+        Capability::BacklinkOpenContext,
+        Capability::BlockquoteToggle,
     ];
 }
 
@@ -307,7 +393,7 @@ mod tests {
     /// what makes forgetting impossible: it will not compile once a
     /// new variant exists until this function's `match` grows an arm
     /// for it too.
-    const EXPECTED_24: usize = 24;
+    const EXPECTED_27: usize = 27;
 
     fn name(cap: Capability) -> &'static str {
         match cap {
@@ -335,6 +421,9 @@ mod tests {
             Capability::CrashReportingDisclosure => "CrashReportingDisclosure",
             Capability::AboutAndSupport => "AboutAndSupport",
             Capability::PageEmbed => "PageEmbed",
+            Capability::BacklinkInlineEdit => "BacklinkInlineEdit",
+            Capability::BacklinkOpenContext => "BacklinkOpenContext",
+            Capability::BlockquoteToggle => "BlockquoteToggle",
         }
     }
 
@@ -351,9 +440,9 @@ mod tests {
         );
         assert_eq!(
             names.len(),
-            EXPECTED_24,
-            "Capability::ALL has {} entries but the enum has {EXPECTED_24} variants \
-             : add the new variant to Capability::ALL (and bump EXPECTED_24)",
+            EXPECTED_27,
+            "Capability::ALL has {} entries but the enum has {EXPECTED_27} variants \
+             : add the new variant to Capability::ALL (and bump EXPECTED_27)",
             names.len(),
         );
     }

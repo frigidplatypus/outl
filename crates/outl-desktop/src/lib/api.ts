@@ -281,13 +281,16 @@ export type Action =
   | { kind: "MoveBlockDown" }
   | { kind: "DeleteBlock" }
   | { kind: "DeletePage" }
+  | { kind: "OpenBacklinkContext" }
   | { kind: "ToggleCollapsed" }
   | { kind: "ToggleTodo" }
   | { kind: "MarkDone" }
   | { kind: "CopyBlockRef" }
+  | { kind: "CopyBlockEmbed" }
   | { kind: "CutBlock" }
   | { kind: "CopyBlock" }
   | { kind: "PasteBlock" }
+  | { kind: "PasteClipboard" }
   | { kind: "ExitInsert" }
   | { kind: "CommitAndContinue" }
   | { kind: "DeleteEmptyBlock" }

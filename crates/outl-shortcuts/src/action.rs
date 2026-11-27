@@ -158,6 +158,19 @@ pub enum Action {
     MarkDone,
     /// Copy the current block's `((blk-…))` ref handle to clipboard.
     CopyBlockRef,
+    /// Copy the current block's `!((blk-…))` **embed** token to the
+    /// clipboard — the same block, spelled so a reader expands it
+    /// inline instead of linking to it.
+    ///
+    /// The TUI has shipped this as `/refer-embed` since the ref
+    /// command existed, and it was the one built-in whose `name()`
+    /// was a bare string literal instead of [`crate::command_name`].
+    /// So it had no row here, no verdict from any client, and no line
+    /// in the parity doc: a capability nobody had recorded was
+    /// missing, which is the state invariant 12 exists to end. It
+    /// carries no chord — `y r` has the ref, and the embed is reached
+    /// by name and by the GUI clients' block menu.
+    CopyBlockEmbed,
 
     // ── page operations ──────────────────────────────────────────
     //
@@ -174,6 +187,19 @@ pub enum Action {
     /// Each client asks for confirmation before invoking
     /// `outl_actions::page::delete`.
     DeletePage,
+
+    /// From a backlink row, open the page the citing block lives on, with
+    /// the selection on the row's parent block (the block named by the
+    /// breadcrumb above it) and any fold in the way opened.
+    ///
+    /// Chord `g o` ("go origin") on the desktop and the TUI, acting on
+    /// the backlink row under the cursor even when its breadcrumb is
+    /// hidden by `sameCrumbTrail`. Mobile has no chords; the tap on the
+    /// breadcrumb is its way in, so this row is `Missing` there with
+    /// that sentence. The fold is opened by
+    /// `outl_actions::unfold_ancestors`, the one owner, which writes
+    /// `SetCollapsed` only for blocks that are actually folded.
+    OpenBacklinkContext,
 
     // ── reminders (`remind::`) ───────────────────────────────────
     //
@@ -248,6 +274,11 @@ pub enum Action {
     /// block (desktop `Cmd+V` in view mode). A cut clipboard moves
     /// the original node; a copy clipboard duplicates it.
     PasteBlock,
+    /// Paste the **system** clipboard as blocks after the selected one
+    /// (vim `p`). Distinct from [`Action::PasteBlock`], which reads
+    /// outl's own cut register first: this one always reads the OS
+    /// clipboard, so text copied in another app lands as an outline.
+    PasteClipboard,
 
     // ── insert-mode commits ──────────────────────────────────────
     /// Commit in-flight edit and leave Insert mode (`Esc`).
@@ -372,7 +403,9 @@ impl Action {
         Action::ToggleTodo,
         Action::MarkDone,
         Action::CopyBlockRef,
+        Action::CopyBlockEmbed,
         Action::DeletePage,
+        Action::OpenBacklinkContext,
         Action::InsertRemind,
         Action::InsertRemindNag,
         Action::OpenReminders,
@@ -384,6 +417,7 @@ impl Action {
         Action::CutBlock,
         Action::CopyBlock,
         Action::PasteBlock,
+        Action::PasteClipboard,
         Action::ExitInsert,
         Action::CommitAndContinue,
         Action::DeleteEmptyBlock,
@@ -473,7 +507,9 @@ mod all_tests {
             Action::ToggleTodo => "ToggleTodo",
             Action::MarkDone => "MarkDone",
             Action::CopyBlockRef => "CopyBlockRef",
+            Action::CopyBlockEmbed => "CopyBlockEmbed",
             Action::DeletePage => "DeletePage",
+            Action::OpenBacklinkContext => "OpenBacklinkContext",
             Action::InsertRemind => "InsertRemind",
             Action::InsertRemindNag => "InsertRemindNag",
             Action::OpenReminders => "OpenReminders",
@@ -485,6 +521,7 @@ mod all_tests {
             Action::CutBlock => "CutBlock",
             Action::CopyBlock => "CopyBlock",
             Action::PasteBlock => "PasteBlock",
+            Action::PasteClipboard => "PasteClipboard",
             Action::ExitInsert => "ExitInsert",
             Action::CommitAndContinue => "CommitAndContinue",
             Action::DeleteEmptyBlock => "DeleteEmptyBlock",
@@ -520,14 +557,14 @@ mod all_tests {
         );
         assert_eq!(
             names.len(),
-            EXPECTED_85,
-            "Action::ALL has {} entries but the enum has {EXPECTED_85} variants \
-             — add the new variant to Action::ALL (and bump EXPECTED_85)",
+            EXPECTED_VARIANTS,
+            "Action::ALL has {} entries but the enum has {EXPECTED_VARIANTS} variants \
+             — add the new variant to Action::ALL (and bump EXPECTED_VARIANTS)",
             names.len(),
         );
     }
 
     /// Bumped together with a new variant. The `name` match above is
     /// what makes forgetting impossible: it will not compile.
-    const EXPECTED_85: usize = 85;
+    const EXPECTED_VARIANTS: usize = 88;
 }

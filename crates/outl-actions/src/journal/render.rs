@@ -1,19 +1,15 @@
 //! Tree → markdown projection (page and single-block forms).
 
-use std::collections::HashMap;
-
 use outl_core::id::NodeId;
 use outl_core::workspace::Workspace;
 use outl_md::parse::{OutlineNode, ParsedPage};
 use outl_md::render::render;
 
 use crate::outline::ChildrenIndex;
-use crate::tree::{is_page_model_key, renderable_prop_value, sort_in_presentation_order};
-
-/// Renderable properties of the nodes in one projection, grouped by the
-/// node carrying them and alpha-sorted per node — exactly the shape a
-/// rendered block wants, so the per-node path is a map lookup.
-type PropertiesByNode = HashMap<NodeId, Vec<(String, String)>>;
+use crate::page::SLUG_KEY;
+use crate::tree::{
+    group_properties_of, is_page_model_key, renderable_prop_value, PropertiesByNode,
+};
 
 /// The subtree as walked, before properties are attached.
 ///
@@ -53,49 +49,6 @@ fn collect_ids(skeletons: &[Skeleton], out: &mut Vec<NodeId>) {
         out.push(node.id);
         collect_ids(&node.children, out);
     }
-}
-
-/// Every renderable property carried by one of `ids`, grouped by node.
-///
-/// `ids` must be sorted — the scan binary-searches it per property.
-///
-/// **One scan for the whole projection, not one per node.**
-/// [`outl_core::tree::Tree::properties_of`] filters the workspace-wide
-/// property map on *every* call, so asking it per node is
-/// `O(nodes × properties)`; its own doc comment says as much. Measured
-/// on a synthetic 64k-node / 192k-property workspace, `render_page_md`
-/// went from 13.8 ms/page to 4.4 ms/page purely from collapsing those
-/// per-node filters into this single `iter_properties` pass.
-///
-/// Note this scan is **subtree-scoped**, which is the part that is easy
-/// to get wrong. Grouping the *whole* workspace instead — the obvious
-/// reading of "build the map once" — is a net loss here, because a page
-/// render then allocates a `Vec` and two `String`s for all 192k
-/// properties to read the ~80 belonging to its own blocks. Measured, it
-/// was 2.7× *slower* than the per-node filtering it replaced. The
-/// whole-workspace map is right for a whole-workspace pass (see
-/// `crate::index::build_properties_index`) and wrong for a single page.
-fn subtree_properties(workspace: &Workspace, ids: &[NodeId]) -> PropertiesByNode {
-    let mut grouped: PropertiesByNode = HashMap::new();
-    for (node, key, value) in workspace.tree().iter_properties() {
-        if ids.binary_search(&node).is_err() {
-            continue;
-        }
-        let Some(text) = renderable_prop_value(value) else {
-            continue;
-        };
-        grouped
-            .entry(node)
-            .or_default()
-            .push((key.to_string(), text));
-    }
-    // Order comes from `crate::tree::sort_in_presentation_order`, which
-    // owns why it is alphabetical and what the `HashMap`'s per-process
-    // seed costs a reader of the `.md` diff.
-    for props in grouped.values_mut() {
-        sort_in_presentation_order(props);
-    }
-    grouped
 }
 
 /// Turn the walked skeleton into outline nodes, attaching each block's
@@ -139,7 +92,10 @@ fn project_subtree(
     collect_ids(&skeleton, &mut ids);
     ids.sort_unstable();
 
-    let properties = subtree_properties(workspace, &ids);
+    // One pass over the property map for the whole page, never one per
+    // block — `group_properties_of` owns why, and what the per-node
+    // version costs.
+    let properties = group_properties_of(workspace, &ids, renderable_prop_value);
     let own = properties.get(&parent).cloned().unwrap_or_default();
     (own, build_outline(skeleton, &properties))
 }
@@ -221,20 +177,61 @@ pub(crate) fn render_page_md_with(
 /// ids. Reuses the exact projection [`render_page_md`] writes to disk,
 /// so a copied block reads identically to how it lives in the `.md`.
 pub fn render_block_md(workspace: &Workspace, node: NodeId) -> String {
-    let index = crate::tree::children_index(workspace, node);
-    let (properties, children) = project_subtree(workspace, node, &index);
-    let block = OutlineNode {
-        text: workspace.block_text(node).unwrap_or_default(),
-        properties,
-        children,
-    };
-    let page = ParsedPage {
-        // A block projection is a fragment, not a file: frontmatter is a
-        // page-level fact and there is no page here to own one.
-        frontmatter: None,
-        properties: Vec::new(),
-        blocks: vec![block],
-        warnings: Vec::new(),
-    };
-    render(&page)
+    render_fragment(project_blocks(workspace, &[node]))
+}
+
+/// Render already-projected blocks as a fragment: top-level bullets, no
+/// page properties and no frontmatter fence.
+pub(crate) fn render_fragment(blocks: Vec<OutlineNode>) -> String {
+    // A block projection is a fragment, not a file: frontmatter is a
+    // page-level fact and there is no page here to own one.
+    render(&ParsedPage {
+        blocks,
+        ..Default::default()
+    })
+}
+
+/// Project each of `roots` **including the root itself** — text,
+/// properties and its whole subtree — as one top-level outline node,
+/// in the caller's order.
+///
+/// The projection [`render_block_md`] and `crate::copy_markdown` share,
+/// so `yy` and `Cmd+C` on the same block write the same bytes to the
+/// clipboard. It is [`project_subtree`] for several roots: one children
+/// map built for all of them together, one [`group_properties_of`] pass
+/// over every id the walk reached. A Visual range of N blocks is
+/// therefore one property scan, not N — and not one per block, which is
+/// what the clipboard used to pay through a per-node reader (root
+/// `CLAUDE.md` invariant 15).
+///
+/// The roots must not nest (`copy_markdown` drops a root whose ancestor
+/// is selected before calling this); a nested one would be emitted twice.
+///
+/// A root that is a **page** loses the page model's book-keeping keys
+/// from its own properties, exactly as [`render_page_md`] drops them
+/// from a page's header. Below a root nothing is filtered, for the
+/// reason [`build_outline`] gives.
+pub(crate) fn project_blocks(workspace: &Workspace, roots: &[NodeId]) -> Vec<OutlineNode> {
+    let children = crate::tree::children_index_of(workspace, roots.to_vec());
+    let skeleton: Vec<Skeleton> = roots
+        .iter()
+        .map(|&id| Skeleton {
+            id,
+            text: workspace.block_text(id).unwrap_or_default(),
+            children: walk_subtree(workspace, id, &children),
+        })
+        .collect();
+    let mut ids = Vec::with_capacity(16);
+    collect_ids(&skeleton, &mut ids);
+    ids.sort_unstable();
+
+    let mut properties = group_properties_of(workspace, &ids, renderable_prop_value);
+    for &root in roots {
+        if workspace.tree().property(root, SLUG_KEY).is_some() {
+            if let Some(own) = properties.get_mut(&root) {
+                own.retain(|(k, _)| !is_page_model_key(k));
+            }
+        }
+    }
+    build_outline(skeleton, &properties)
 }

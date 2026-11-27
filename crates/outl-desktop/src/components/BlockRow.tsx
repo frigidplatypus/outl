@@ -5,10 +5,12 @@ import { QuoteWrap, isBlockQuoted } from "@outl/shared/markdown";
 import { rawTextWithTodo } from "@outl/shared/outline";
 import { createSettle } from "@outl/shared/polish";
 
-import { appState, savedMarks, setAppState } from "../lib/store";
+import { appState, landedMarks, savedMarks, setAppState } from "../lib/store";
 import { BlockBody } from "./BlockBody";
+import { BlockContextMenu, type BlockMenuAction } from "./BlockContextMenu";
 import { BlockEditor } from "./BlockEditor";
 import type { BlockCallbacks } from "./block-callbacks";
+import { FoldChevron } from "./FoldChevron";
 
 /** The row's contract with `<OutlineView />`. Lives in its own module
  *  (`./block-callbacks`) because `<BlockBody />` and `<BlockEditor />`
@@ -108,6 +110,41 @@ export function BlockRow(props: {
   const isDropTarget = () => appState.dropTargetBlockId === props.block.id;
   const isInteractive = () => isEditing() || props.block.todo !== null;
 
+  /** The bullet's right-click menu. Closes on Escape, on a click
+   *  elsewhere, and once a row fires. */
+  const [menuOpen, setMenuOpen] = createSignal(false);
+
+  /**
+   * The menu's rows, in the order they are drawn.
+   *
+   * A new option is an entry here and nothing else —
+   * `<BlockContextMenu />` renders whatever list it is handed. Each
+   * one is conditional on its callback, so a host that cannot answer
+   * it has one row fewer rather than a row that does nothing; with
+   * none of them answered no menu opens at all and the webview's own
+   * menu is left alone.
+   */
+  function menuActions(): BlockMenuAction[] {
+    const rows: BlockMenuAction[] = [];
+    const copyRef = props.cb.onCopyBlockRef;
+    if (copyRef) {
+      rows.push({
+        id: "copyBlockRef",
+        label: "Copy block ref",
+        onSelect: () => copyRef(props.block.id),
+      });
+    }
+    const copyEmbed = props.cb.onCopyBlockEmbed;
+    if (copyEmbed) {
+      rows.push({
+        id: "copyBlockEmbed",
+        label: "Copy block embed",
+        onSelect: () => copyEmbed(props.block.id),
+      });
+    }
+    return rows;
+  }
+
   /** Outer row click — select without entering Insert. Lets the
    *  user mouse onto a block and then keyboard-nav from there
    *  (j/k), instead of clicking forcing an edit. The inner text
@@ -151,6 +188,14 @@ export function BlockRow(props: {
             class="absolute top-[4px] bottom-[4px] -left-[2px] w-[3px] rounded-full bg-(--color-outl-accent)"
           />
         </Show>
+        {/* Landing flash: a backlink breadcrumb jump selected this block.
+         * Only the opacity moves (1200 ms hold from `landedMarks`, then
+         * the fade), and `motion-reduce` makes it a static tint. */}
+        <span
+          aria-hidden="true"
+          data-landed={landedMarks.isSaved(props.block.id) ? "true" : "false"}
+          class="pointer-events-none absolute inset-0 rounded-sm bg-(--color-outl-accent)/[0.14] opacity-0 transition-opacity duration-[400ms] data-[landed=true]:opacity-100 motion-reduce:transition-none"
+        />
         {/* Saved-to-disk: fades in when this block's commit lands, then
          * out on its own. Reassurance, not chrome. */}
         <span
@@ -181,37 +226,14 @@ export function BlockRow(props: {
          * rest, 1 on hover / focus-within / selected / visual / editing
          * (see `styles.css`). A chevron on every row at rest is noise;
          * `focus-within` is what keeps it reachable without a mouse. */}
-        <button
-          type="button"
-          class={`outl-row-chrome ml-[6px] mt-[6px] min-w-[16px] select-none whitespace-nowrap text-left text-[9px] font-mono ${
-            props.block.children.length === 0 ? "" : "cursor-pointer"
-          } disabled:cursor-default`}
-          disabled={props.block.children.length === 0}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (props.block.children.length === 0) return;
-            void props.cb.onToggleCollapsed(
-              props.block.id,
-              !props.block.collapsed,
-            );
-          }}
-          aria-label={props.block.collapsed ? "Expand" : "Collapse"}
-        >
-          {props.block.children.length > 0 ? (
-            props.block.collapsed ? (
-              <>
-                <span>▶</span>
-                <span class="ml-1 text-(--color-outl-fg-dimmer)">
-                  {props.block.children.length}
-                </span>
-              </>
-            ) : (
-              "▼"
-            )
-          ) : (
-            ""
-          )}
-        </button>
+        <FoldChevron
+          childCount={props.block.children.length}
+          collapsed={props.block.collapsed}
+          onToggle={(collapse) =>
+            void props.cb.onToggleCollapsed(props.block.id, collapse)
+          }
+          class="outl-row-chrome ml-[6px] mt-[6px]"
+        />
 
         {/* The list marker stays outside quote chrome so a quoted body
           * remains an ordinary outline block. */}
@@ -231,6 +253,17 @@ export function BlockRow(props: {
                 e.stopPropagation();
                 if (zoomableBullet) props.cb.onFocusBlock?.(props.block.id);
                 else void props.cb.onToggleTodo(props.block.id);
+              }}
+              onContextMenu={(e) => {
+                // No rows, no menu: swallowing the native one to show
+                // nothing is worse than the native one.
+                if (menuActions().length === 0) return;
+                e.preventDefault();
+                e.stopPropagation();
+                // The menu is addressed to this block, so the cursor
+                // follows it — the same rule the left click applies.
+                setAppState("selectedBlockId", props.block.id);
+                setMenuOpen(true);
               }}
               {...(isInteractive() ? { "data-todo": "true" } : {})}
               class={`mt-[5px] mr-2 w-3 shrink-0 cursor-pointer select-none text-center text-[13px] leading-none transition-opacity hover:opacity-70 ${bulletClass()}`}
@@ -299,6 +332,13 @@ export function BlockRow(props: {
           return (
             <>
               {bullet}
+              {/* Absolute, so it anchors to the `relative` row above
+                * rather than to the flex line it sits on. */}
+              <BlockContextMenu
+                open={menuOpen()}
+                actions={menuActions()}
+                onClose={() => setMenuOpen(false)}
+              />
               <QuoteWrap
                 quoted={isBlockQuoted(props.block.text)}
                 baseClass="flex min-w-0 flex-1"

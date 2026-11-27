@@ -19,13 +19,20 @@ import type {
   BlockNode,
   MdAheadOfLog,
   NamespaceChild,
-  PageBacklinks,
   PageEmbedContent,
   ParseWarning,
   PageMeta,
   ResolvedBlock,
   WorkspaceSummary,
 } from "@outl/shared/api/types";
+
+/**
+ * What `<PageActionDialog />` is being asked for: a new name, or a page
+ * to merge into. Declared here because the request is store state and
+ * two unrelated surfaces write it (the sidebar's hover buttons, and
+ * whatever else grows a page menu); the dialog reads it.
+ */
+export type PageAction = { kind: "rename" | "merge"; page: PageMeta };
 
 export type Mode =
   | "normal"
@@ -126,6 +133,24 @@ export interface AppStateShape {
    * callback through `buildHandlers`.
    */
   editingBlockId: string | null;
+  /**
+   * Backlink row currently in edit mode, as the `(page, block)` pair a
+   * cross-page mutation is addressed to. `null` outside Insert on a
+   * backlink row.
+   *
+   * A sibling field rather than a wider `editingBlockId`, for the reason
+   * `selectedBacklinkBlockId` is a sibling of `selectedBlockId`: the two
+   * cursors are declared mutually exclusive and ~20 call sites write the
+   * outline one directly. Widening the editing id into a tagged object
+   * would make every one of them a type error for a distinction only two
+   * of them care about.
+   *
+   * **Set one, clear the other** — `startBacklinkEdit` /
+   * `stopBacklinkEdit` are the mechanism, so the rule is not a sentence
+   * each writer has to remember. `pageId` is the **source** page, never
+   * `appState.page`.
+   */
+  editingBacklink: { pageId: string; blockId: string; key?: string } | null;
   /** Editor mode. `edit` while a block's textarea is mounted. */
   mode: Mode;
   /**
@@ -146,31 +171,24 @@ export interface AppStateShape {
    */
   lastVisualRange: { lo: string; hi: string } | null;
   /**
-   * Yank register — list of block texts copied via `yy` (Y) or `y`
-   * in Visual. `p` / `P` paste these (handlers TBD). One register
-   * cross-block (vim convention).
-   */
-  yankRegister: string[];
-  /**
-   * Block clipboard for the view-mode cut / copy / paste gesture
-   * (`Cmd+X` / `Cmd+C` / `Cmd+V` in Normal mode). A *cut* holds the
-   * id of the block to move — the paste emits an `Op::Move`, so the
-   * block keeps its identity (`((blk-…))` refs and backlinks stay
-   * valid). A *copy* holds rendered markdown the paste re-ingests with
-   * fresh ids (duplicate, not move). `null` when the clipboard is empty.
+   * A pending view-mode cut (`Cmd+X` in Normal mode): the id of the
+   * block the next `Cmd+V` moves (`p` always reads the OS clipboard,
+   * like vim's unnamed register). The paste emits an `Op::Move`,
+   * so the block keeps its identity (`((blk-…))` refs and backlinks
+   * stay valid). `null` when nothing is cut.
+   *
+   * Only a cut lives here. A copy (`yy`, `Y`, `Cmd+C`, Visual `y`) goes
+   * to the OS clipboard through `lib/os-clipboard.ts`, and a paste with
+   * no cut armed reads it back from there — so a copy made in another
+   * app and a copy made here paste the same way. A copy also disarms a
+   * pending cut: the user's latest gesture is what `Cmd+V` should paste.
    *
    * A cross-page paste re-renders the source page too, but the source
    * page is **not** carried here: `move_block_after` derives it from
    * the moved node via `enclosing_page_id`, so a `pageId` on the cut
    * payload would just be a second, drift-prone copy of that fact.
-   *
-   * Distinct from [`yankRegister`], which is the vim `y` text
-   * register; this one moves / duplicates whole blocks structurally.
    */
-  blockClipboard:
-    | { kind: "cut"; nodeId: string }
-    | { kind: "copy"; markdown: string }
-    | null;
+  blockClipboard: { kind: "cut"; nodeId: string } | null;
   /**
    * Sidebar (left pane) visibility. Toggled with `Cmd/Ctrl+Shift+E`
    * (mirrors VS Code's "Show Explorer" — see `outl-shortcuts`).
@@ -240,6 +258,29 @@ export interface AppStateShape {
    * close so the next manual `Cmd+P` opens blank.
    */
   pickerSeed: string | null;
+  /**
+   * The page-action dialog's request, or `null`.
+   *
+   * Store state rather than a `<Sidebar />` signal, because the dialog
+   * has to be mounted somewhere that exists: `sidebarOpen` starts
+   * `false` on every fresh launch (editor-hero, deliberately), and
+   * while it holds this there were **zero** rename / merge doors in the
+   * window until the user found `Cmd/Ctrl+Shift+E`. `<AppShell />`
+   * renders the dialog now, and the sidebar's hover buttons set this.
+   */
+  pageAction: PageAction | null;
+  /**
+   * Bumped when a page appeared or disappeared, so the sidebar's page
+   * list refetches.
+   *
+   * That list is keyed on the open page (id, slug, title), which covers
+   * a rename and a navigation — but not a merge **into** the page being
+   * viewed: the reply is the same page, the key does not move, and the
+   * page that was just deleted stays in Pinned / Recent until something
+   * else refetches. One counter, bumped where both flows land, is the
+   * answer that cannot miss one of them.
+   */
+  pageListRevision: number;
   /** Settings modal open state. `Cmd/Ctrl+,` toggles. */
   settingsOpen: boolean;
   /**
@@ -317,10 +358,11 @@ export interface AppStateShape {
   /** Last error surfaced to the user (status line). */
   lastError: string | null;
   /**
-   * What a page rename / merge did, one line per fact (blocks moved,
-   * links updated, each property conflict). Read by `<NoticeToast />`
-   * only; written by `lib/page-actions.ts`. A property conflict is data
-   * the user chose to drop without seeing it, so it has to be on screen.
+   * What an operation **did**, one line per fact — never a failure, which
+   * is `lastError`. Read by `<NoticeToast />` only; written by
+   * `page-actions.ts` (every property conflict a merge dropped) and
+   * `backlink-handlers.ts` (which page a sibling created from a backlink
+   * row landed on). Both report what no surface on screen can show.
    */
   notice: string[] | null;
 }
@@ -344,10 +386,10 @@ const [state, setState] = createStore<AppStateShape>({
   selectedBlockId: null,
   selectedBacklinkBlockId: null,
   editingBlockId: null,
+  editingBacklink: null,
   mode: "normal",
   visualAnchorId: null,
   lastVisualRange: null,
-  yankRegister: [],
   blockClipboard: null,
   sidebarOpen: false,
   backlinksOpen: true,
@@ -356,6 +398,8 @@ const [state, setState] = createStore<AppStateShape>({
   caretIntent: null,
   pickerOpen: false,
   pickerSeed: null,
+  pageAction: null,
+  pageListRevision: 0,
   settingsOpen: false,
   marketplaceOpen: false,
   helpOpen: false,
@@ -396,6 +440,17 @@ export function togglePanel(flag: PanelFlag): void {
 }
 
 /**
+ * Say that the set of pages changed.
+ *
+ * Called where a rename or a merge lands (`lib/page-actions.ts`), which
+ * is the one place both the title editor and the page-action dialog
+ * pass through — so neither can be the path that forgets.
+ */
+export function bumpPageList(): void {
+  setState("pageListRevision", state.pageListRevision + 1);
+}
+
+/**
  * Update the outline by **reconciling** (keyed on block id), not
  * replacing the array. Replacing it with a fresh array of new objects
  * makes the `<For>` re-create every `<BlockRow>` (it keys by reference),
@@ -409,63 +464,6 @@ export function togglePanel(flag: PanelFlag): void {
  */
 export function setOutline(outline: BlockNode[]): void {
   setState("outline", reconcile(outline, { key: "id" }));
-}
-
-/**
- * Every backlinks-derived slice, emptied together.
- *
- * Navigation must clear all of them: the fetch's `.catch` swallows a
- * failure, and leaving page A's rows under page B is worse than an
- * empty section — the nested-page rows are navigation buttons.
- * `backlinksOrder` is a display preference, not page data, so it is
- * carried over rather than reset.
- */
-export function emptyBacklinks() {
-  return {
-    backlinks: [] as Backlink[],
-    backlinksOrder: state.backlinksOrder,
-    namespaceChildren: [] as NamespaceChild[],
-    namespaceMentions: [] as Backlink[],
-    namespaceMentionsTotal: 0,
-  };
-}
-
-/** The same slices, filled from a reply. One owner, so a new field
- *  cannot be wired into one call site and forgotten in the other. */
-export function backlinksState(r: PageBacklinks) {
-  return {
-    backlinks: r.backlinks,
-    backlinksOrder: r.backlinks_order,
-    namespaceChildren: r.namespace_children,
-    namespaceMentions: r.namespace_backlinks,
-    namespaceMentionsTotal: r.namespace_backlinks_total,
-  };
-}
-
-/**
- * Run a `page_backlinks` fetch behind the page.
- *
- * Every backlinks fetch goes through here, and none of them is awaited
- * on a render or a keystroke path: the scan is
- * `O(blocks-in-workspace)`, and the outline has to stay editable with
- * the caret where the user left it while it runs (`UX.md` → Never block
- * a keystroke). The pending flag it sets is read by
- * `<InlineBacklinks />` alone, so the one thing that waits is the
- * section that has nothing to show yet.
- *
- * One owner for the three call sites (navigation, a peer refresh, the
- * source-task toggle) because the alternative — each flipping its own
- * flag around its own `.then` — is how a section ends up loading
- * forever on the one path that forgot the `catch`. A failure is
- * swallowed here for the same reason it always was: the rows are
- * navigation affordances, and stale ones are worse than none.
- */
-export function trackBacklinks(reply: Promise<PageBacklinks>): Promise<void> {
-  setState("backlinksLoading", true);
-  return reply
-    .then((r) => setState(backlinksState(r)))
-    .catch(() => {})
-    .finally(() => setState("backlinksLoading", false));
 }
 
 /**
@@ -507,37 +505,16 @@ export function visibleRoots(): BlockNode[] {
 }
 
 /**
- * Which backlink row holds the keyboard cursor, or `null` when the
- * cursor is in the outline.
- *
- * **The single owner of that precedence**, and it is the mechanism
- * behind the "mutually exclusive" the two fields are declared with.
- * That used to be a sentence: ~20 call sites write `selectedBlockId`
- * directly and each had to remember to clear `selectedBacklinkBlockId`.
- * The ones that did not left both set, and since every reader checked
- * the backlink field *first*, the keyboard was in the backlinks section
- * while the outline still drew a highlight on the block the user left
- * the cursor on — `j` walked someone else's page and `Enter` navigated
- * away instead of editing.
- *
- * The outline wins because releasing it is the deliberate act: the two
- * navigation handlers that cross the separator write `selectedBlockId`
- * to `null` in the same breath. So a writer that sets one field without
- * clearing the other can no longer put the cursor in two places, which
- * is what the TUI gets from `Focus` being an enum.
- *
- * Every reader of `appState.selectedBacklinkBlockId` goes through this,
- * including the section's own highlight — a stale id painting an accent
- * bar is the visible half of the same bug.
- */
-export function backlinkCursor(): string | null {
-  if (state.selectedBlockId !== null) return null;
-  return state.selectedBacklinkBlockId;
-}
-
-/**
  * Per-block "saved to disk" marks. `OutlineView`'s commit marks a block
  * once `edit_block` resolves (the op is in this device's log and the
  * `.md` is rewritten); `BlockRow` renders the fading dot.
  */
 export const savedMarks = createSavedMarks();
+
+/**
+ * The transient "you landed here" highlight a backlink breadcrumb jump
+ * puts on the block it selected. Same fading-mark shape as
+ * {@link savedMarks}; `BlockRow` reads it through `data-landed`. The
+ * hold is the visible part (1200 ms); the CSS transition is the fade.
+ */
+export const landedMarks = createSavedMarks(1200);

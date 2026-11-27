@@ -1,6 +1,9 @@
 # Desktop UX behaviour
 
-How `outl-desktop` behaves, feature by feature.
+How `outl-desktop` behaves, feature by feature, with the code that owns each behaviour.
+
+**Using the app?** Start at [Using outl on the desktop](desktop.md), which is the task-oriented tour, then [Desktop settings](desktop-settings.md) and [Desktop troubleshooting](desktop-troubleshooting.md).
+This page is the behaviour reference behind them: the rules, the reasons, and the component names a contributor needs.
 
 Moved out of `crates/outl-desktop/CLAUDE.md`, which is loaded into the model's context on every session in that crate and had grown past the point where that is useful.
 These sections are reference: you read one when you touch that feature, not every time you open the crate.
@@ -10,6 +13,12 @@ Its mobile twin is [`docs/mobile-ux.md`](mobile-ux.md), and the cross-client con
 Chords are [`docs/shortcuts.md`](shortcuts.md); which client performs which action is [`docs/client-parity.md`](client-parity.md), generated from `outl_shortcuts::support`.
 Anything visual — colours, tokens, spacing, components — is specified in [`DESIGN.md`](../DESIGN.md).
 The behaviour rules these sections are instances of are in [`UX.md`](../UX.md).
+
+## Window and launch
+
+The main window opens at 1280 by 800 with a 800 by 600 minimum (`tauri.conf.json`).
+`tauri-plugin-single-instance` is the first plugin registered, so a second launch does not open a second window: it focuses the running one, and on Linux and Windows hands it an `outl://` URL or a file path from `argv`.
+What a launch waits for, and what the loading screen shows, is in [`boot-performance.md`](boot-performance.md).
 
 ## First run
 
@@ -87,24 +96,47 @@ Nothing in it touches the workspace.
 Windows and Linux have neither surface, for the same reason they have no menu bar.
 The gap is recorded as `Capability::AboutAndSupport` across the three clients in [`client-parity.md`](client-parity.md).
 
-## Chrome toggle bar and quick capture
+## Chrome capsules, status bar, help and quick capture
 
-`components/ChromeToggleBar.tsx` is a fixed bottom-left cluster, mounted by `AppShell`, carrying two visible mirrors of chords.
-They are the **sidebar toggle** (`◫`, mirrors `Cmd/Ctrl+Shift+E`) and the **shortcuts-help toggle** (`?`, mirrors `?` / `Cmd/Ctrl+/`).
-It floats over the main pane on an elevated surface, with the active toggle inverted to accent, so the sidebar button stays reachable while the left pane is hidden.
+`components/ChromeToggleBar.tsx` mounts two fixed capsules at the top of the window, both with `outl-focus-hide` so focus mode removes them.
+
+- **Top-left, `role="toolbar"` labelled "Window":** the sidebar toggle (mirrors `Cmd/Ctrl+Shift+E`).
+- **Top-right, labelled "Page and app", in this order:** Fold all (`zM`), Unfold all (`zR`), one button per plugin `toolbar-button` contribution, Trash, Reminders (`Cmd/Ctrl+Shift+R`), Plugins, the sync dot ([below](#sync-status-dot)), Focus mode (`Cmd/Ctrl+Shift+F`), Settings (`Cmd/Ctrl+,`).
+
+There is no shortcuts-help button.
+Help opens with `?` in Normal mode (there is no `Cmd/Ctrl+/` chord), and lists every binding of the catalog grouped by mode (Global, Normal, Insert, Visual, Overlay).
+
+A button carries no business logic: it flips the same store signal the dispatcher flips, so button and chord cannot drift.
+The active toggle is inverted to the accent colour.
+`rovingKeydown` makes each capsule one keyboard stop, with arrows moving between its buttons.
+
+The footer is `components/StatusBar.tsx`: a mode badge (NORMAL, INSERT, VISUAL, OVERLAY) coloured from the theme's `status_*` tokens, then hints for that mode.
+The status line and the error toast share it.
 
 Quick capture is a box (`components/QuickCapture.tsx`) over state in `lib/quick-capture.ts`.
-The OS-wide chord is registered in `src-tauri/src/quick_capture.rs`, which emits `quick-capture://open`.
+Three doors open it: the in-app `Cmd/Ctrl+Shift+Space` (`Action::QuickCapture`), the same chord registered with the OS (`src-tauri/src/quick_capture.rs`, which emits `quick-capture://open` and brings the window forward), and an `outl://capture` deep link.
+`Enter` appends the line to the end of today's journal through `create_block`, `Shift+Enter` breaks the line, `Esc` closes.
 A failed write keeps the text in the box.
+If another application owns the OS-wide chord, registration fails, is logged, and the app boots without it: the in-app chord, the palette and the deep link still work.
 
-The `Cmd+P` palette also lists actions that have no chord at all, from `CHORDLESS_ACTIONS` in `lib/palette-results.ts`, and splits task hits (shared `taskState`) out of block hits.
+The palette is `components/Picker.tsx`.
+`Cmd/Ctrl+P` opens it on pages, tasks, blocks and actions, in that order (`@outl/shared/palette`); a query starting with `>` lists actions only, and `Cmd/Ctrl+K` or `:` in Normal mode opens it already on `>`.
+Block results need `BLOCK_QUERY_MIN` characters and arrive after the pages, debounced about 150 ms.
+It also lists actions that have no chord at all, from `CHORDLESS_ACTIONS` in `lib/palette-results.ts` (today only "Export as Markdown"), and splits task hits (shared `taskState`) out of block hits.
+`Enter` on a name that matches no page creates it through `open_ref`.
+
+The sidebar (`components/Sidebar.tsx`) is hidden at launch (`sidebarOpen: false`, not persisted) while the backlinks section is open (`backlinksOpen: true`).
+Top to bottom: Search (opens the palette), Today, a month calendar (a dot per journal that exists, a ring on today, accent on the day on screen), Pinned (pages with `pinned:: true`, alphabetical) and Recent.
+Recent lives in `localStorage` because "recent on this device" is the right scope and is not state that should converge.
+
+The plugin browser (`components/PluginMarketplace.tsx`) searches, installs official plugins, and enables, disables or removes installed ones.
 
 ## Sync status dot
 
 `<SyncIndicator />` sits in the top-right capsule of `<ChromeToggleBar />`, right before Settings, so the mesh state is glanceable without opening Settings.
 
-The capsule mirrors the mobile top bar (`outl-mobile/src/components/JournalChrome.tsx`): fold all, unfold all, plugin toolbar buttons, reminders, plugins, sync dot, settings — same icons, same order.
-Reminders is the one exception: mobile moved it to its bottom bar's Reminders tab (#364) and has no header button, so there is no twin to match.
+The capsule mirrors the mobile top bar (`outl-mobile/src/components/JournalChrome.tsx`): fold all, unfold all, plugin toolbar buttons, reminders, plugins, sync dot, focus, settings — same icons, same order.
+Two things are desktop-only: Trash sits between the plugin buttons and Reminders, and Reminders is a header button here where mobile moved it to its bottom bar's Reminders tab (#364).
 The sidebar toggle has no mobile twin either and sits alone top-left.
 The sidebar pads its own top so the capsule never covers search, and the page header (`OutlineView`) pads its top the same way so the eyebrow's attach and history icons clear the right capsule.
 
@@ -119,7 +151,7 @@ It re-probes on a slow interval and immediately on `peer-ops-changed`.
 ## Sidebar — hover `×` to delete a page
 
 `Sidebar.tsx`'s `<Row>` takes an optional `onDelete` callback; when it is provided, a `×` button appears on hover.
-`handleDelete(p)` calls `window.confirm(...)`, then `deletePage(slug)` (from `@outl/shared/api/commands`), applies the returned today's-journal view, and refetches the page list.
+`handleDelete(p)` asks through `askConfirm` (`lib/confirm.ts`, drawn by `<ConfirmDialog />` with a destructive "Delete" button; `window.confirm` was the one dialog that could take no theme token), then calls `deletePage(slug)` (from `@outl/shared/api/commands`), applies the returned today's-journal view, and refetches the page list.
 Journals are excluded, so only regular pages show the affordance.
 
 The `g d` chord ("go delete", Normal mode) routes through the `DeletePage` handler and runs the same flow.
@@ -127,19 +159,31 @@ The backend is the shared `outl_tauri_shared::commands::page::delete_page` body,
 
 ## Renaming and merging a page
 
-Two more page actions sit beside the sidebar's delete `×`: **Rename page...** and **Merge into...**.
-Journals are excluded, so only regular pages show them: a journal's slug is its date.
-Both call the shared `outl_actions` functions through the `rename_page` / `merge_pages` Tauri commands, so every link to the page is rewritten in the same batch as the move ([RFC 0557](rfcs/0557-page-merge-and-rename.md)).
+**The page title is the rename door.**
+Click it and it becomes an input, prefilled with the current name and selected, so typing replaces it.
+Enter commits, Escape restores, and clicking away commits.
+Submitting the name the page already has runs no command at all.
+A **journal title is not clickable** and shows no affordance: its slug is its date, so the rename is refused, and offering a door only to refuse it is the defect rather than the guard.
+The affordance is also absent while zoomed into a block, where the heading belongs to the block rather than to the page.
 
-- **Rename** opens a text prompt prefilled with the current title.
-  When the new name already belongs to another page, nothing is written yet and a confirm asks "A page named X already exists. Merge this page into X?".
+While the rename is in flight the title stays exactly where it is with a small pulsing dot beside it.
+The outline and the editor are never disabled, unmounted or put in a load state.
+A rename is a workspace-wide link rewrite, and none of that work is the page you are typing in ([`UX.md` → Never block a keystroke](../UX.md#2-never-block-a-keystroke)).
+
+Two more page actions sit beside the sidebar's delete `×`: **Rename page...** and **Merge into...**.
+Journals are excluded there too, so only regular pages show them.
+All of them call the shared `outl_actions` functions through the `rename_page` / `merge_pages` Tauri commands, so every link to the page is rewritten in the same batch as the move ([RFC 0557](rfcs/0557-page-merge-and-rename.md)).
+The dialog behind the sidebar's two icons is mounted at the shell rather than inside the sidebar, so it no longer depends on a panel that opens closed.
+
+- **Rename** from either door offers the merge when the name is taken.
+  Nothing is written yet, and a dialog asks whether to merge this page into the one that holds the name.
   Accepting runs the merge, cancelling leaves both pages as they were.
 - **Merge into...** opens the page picker, which leaves out the page itself.
   It always asks for a confirmation before anything is written, because a merge has no undo.
 - **Afterwards** the app opens the resulting page (the renamed one, or the merge target) and shows a summary toast: blocks moved, links updated, and one line per property both pages held with different values (the target's value is kept, the dropped one is named).
 
 There is **no undo** for either action, and a merge in particular does not come apart.
-The blocks stay under the target, the links stay rewritten and the old name stays as an alias: see "The opposite direction" in the RFC.
+The blocks stay under the target, the links stay rewritten and the old name stays as an alias: see [RFC 0557 → The opposite direction](rfcs/0557-page-merge-and-rename.md#the-opposite-direction).
 
 The two actions have no chord on any client.
 `Capability::PageRename` and `Capability::PageMerge` record the verdicts in [client-parity.md](client-parity.md): rename is missing in the TUI, merge is full on every client.
@@ -150,7 +194,7 @@ The warning about an alias that another page shadows (`alias_conflicts`) is deli
 `components/PageSections.tsx` is what `OutlineView` mounts below the outline: `<InlineBacklinks />`, then `<NestedPages />` (`@outl/shared/namespace`, issue #275).
 
 `InlineBacklinks.tsx`'s header direction button calls `setBacklinksOrder` to flip newest / oldest; `appState.backlinksOrder` hydrates at boot.
-Contract: [`clients.md` → Backlinks order](clients.md#backlinks-order-issue-142).
+Contract: [`client-backlinks.md` → Backlinks order](client-backlinks.md#backlinks-order-issue-142).
 
 The scan lands after the first paint, so **the section is on screen only once it has rows**.
 A first load draws nothing at all, and the section then appears once, complete, below the last block.
@@ -158,14 +202,39 @@ A page with no references never draws anything, so there is no placeholder to ta
 A **refetch** is the opposite case and keeps everything it has, marked `loading…` beside the count — that is the one moment the mark is owed, because the rows are up and about to change.
 `lateSectionVisible` (`@outl/shared/outline`) owns that rule, the measurement behind it and what each case costs.
 
+A backlink row is drawn by the outline's own `<BlockBody>`, so code fences (a `call:x` fence included, with its chip linking to the template page), tables, quotes, images, multi-line text and `![[page]]` expansion look as they do on the block's page, and clicks on a `[[ref]]`, `#tag` or link navigate.
+The **Run** button works from the row: it runs on the source page, the open page does not switch, and the `> **result:**` children appear under the row.
+Property chips are read-only in a row; edit the block's text to change one.
+A row with children shows the outline's fold chevron, and it (or the outline's fold chord on the focused row) folds the **source** block, so the fold syncs and shows on its own page.
+Contract: [`client-backlinks.md` → A row is drawn by the outline's renderer](client-backlinks.md#a-row-is-drawn-by-the-outlines-renderer).
+
 A backlink row carries its own `▢` / `▣` / `•` indicator ahead of the text.
-Clicking the indicator toggles the **source** block's TODO without leaving the page; clicking the text navigates.
+Clicking the indicator toggles the **source** block's TODO without leaving the page.
 They are two buttons in one flex row, so the gestures cannot collide.
+
+**Clicking the text edits the block in place**, in the same editor the outline uses — the chords and the four autocomplete popups come with it.
+The two paste routes do not: they live in `commands/block.rs`, where a stale block id is re-targeted, which is the recovery `edit_backlink_block` exists to refuse, so a paste is the webview's literal splice and commits through the one audited command.
+`i` and `Enter` on the row do the same thing, and `Esc` commits and returns to the row.
+Every structural chord lands on that block on **its own** page: `Cmd+T` / `g D`, `dd`, `Tab` / `Shift+Tab`, `Alt+↑` / `Alt+↓`, and `o` / `O`.
+A commit writes to a page you are not looking at, so nothing moves in the outline to confirm it: the row keeps its place and shows the committed text (backlink rows carry no saved mark, which is an outline-row affordance).
+
+The row used to **navigate** instead, and the source page is still one click away: the group header is the page's title, and it is a `<button>`, so `F6` and the arrows reach it without a chord to memorise.
+`o` / `O` creates the sibling on the source page and says so, because the new block cites nothing and no row here will ever show it — unless the page cites *itself*, in which case the block is in the outline on screen and the cursor lands in it.
+A row whose citing block lives outside any page is inert: there is nothing to write to and nothing to open.
+
+Contract, including why a cross-page edit **refuses** where an ordinary one re-targets: [`client-backlinks.md` → Editing a backlink where it is cited](client-backlinks.md#editing-a-backlink-where-it-is-cited).
 
 **Hovering a row highlights it and nothing else.**
 `j` / `k` cross into this section from the outline's last block, and the row holding that cursor draws the same accent bar a selected block does — so a pointer merely passing over the section on its way elsewhere must not move it.
 It used to: `onMouseEnter` wrote the keyboard's own cursor, which took `j` and `Enter` off the block the user had left them on, from a gesture they never aimed.
-The highlight is CSS now, and which row owns the cursor is `backlinkCursor()`'s answer alone ([`outl-desktop/CLAUDE.md`](../crates/outl-desktop/CLAUDE.md#the-cursor-lives-in-one-region)).
+The highlight is CSS now, and which row owns the cursor is `backlinkCursor()`'s answer alone ([`desktop-page-surface.md`](desktop-page-surface.md#the-cursor-lives-in-one-region)).
+
+**The breadcrumb above a row is a link.**
+It has `role="link"`, `tabindex="0"` and a pointer cursor with a hover tint, and a click (or `Enter` / `Space`, which stop at the row so Normal mode does not start an edit) opens the source page with the immediate parent selected and centered, unfolding whatever hides it.
+`g o` does the same from the cursor row, including when `sameCrumbTrail` has hidden the crumb.
+A `[[ref]]` or `#tag` inside the line navigates to itself and does not trigger the jump; an external link in it stays inert; an orphan row's line stays plain text.
+The block flashes on arrival (`data-landed` on `BlockRow.tsx`, accent at 14% for 1200ms then a 400ms fade, static under reduced motion; the exception is recorded in [`DESIGN.md` Motion](../DESIGN.md#motion)).
+The sequence is `openBacklinkContext` in `lib/backlink-jump.ts`, and the unfold writes ops: [`client-backlinks.md` → The breadcrumb opens the page at its parent](client-backlinks.md#the-breadcrumb-opens-the-page-at-its-parent).
 
 ## Properties (`key:: value`) chip row
 
@@ -192,7 +261,7 @@ Edits render as a word diff (`@outl/shared/trust`'s `DiffText`).
 Two kinds of row carry a one-click restore, both decided by `restorePlan`: an edit puts the block's previous text back (`edit_block`), and a deletion brings the lost text back as a new block at the end of the page (`create_block`).
 Moves, property changes, and an edit on a block that is now in the trash get no button — a deletion row offers that text back instead.
 
-Contract and what a history counts as an event: [`clients.md` → Page history](clients.md#page-history).
+Contract and what a history counts as an event: [`client-page-lifecycle.md` → Page history](client-page-lifecycle.md#page-history).
 
 ## Trash panel
 
@@ -212,13 +281,22 @@ No chord yet.
 A chord needs an `Action` in `outl-shortcuts`, whose per-client `support()` match is at its frozen size baseline, which is the same reason the page-history panel has none.
 Per-client reach is `Capability::Trash` in [`client-parity.md`](client-parity.md).
 
-Contract, the three refusals and why a page cannot come back: [`clients.md` → Restoring a deleted block](clients.md#restoring-a-deleted-block).
+Contract, the three refusals and why a page cannot come back: [`client-page-lifecycle.md` → Restoring a deleted block](client-page-lifecycle.md#restoring-a-deleted-block).
 
 ## Blockquote chrome
 
 A `"> "`-prefixed block renders with a left border and a ~6% tint, right-rounded, body at full colour; the outline bullet stays outside the quote chrome.
-Detection is `splitQuote` plus `stripQuoteFromTokens`, and toggling routes `toggleQuote` → `toggle_quote` → `outl_actions::block::toggle_quote`.
-Convention: [`clients.md` → Blockquote convention](clients.md#blockquote-convention).
+Detection is `splitQuote` plus `stripQuoteFromTokens`.
+
+**`/quote` toggles it**, in the inline slash menu, on the block the slash was typed in.
+The route is `blockSlashCommands` (`lib/slash-commands.ts`) → `createNativeSlashOps` (`components/outline-native-slash.ts`) → `toggleQuote` → the registered `toggle_quote` command → `outl_actions::block::toggle_quote`.
+Typing `> ` at the front of the block still works and is the only route on the other two clients.
+
+The row rides a reserved sentinel `plugin_id` (`@outl/block`), the same escape hatch `/upload` and `/date-today` use for a core feature with no chord.
+**There is no chord and cannot be one yet**: that needs a `ToggleQuote` `Action` in `outl-shortcuts`, whose `support()` match and `defaults.rs` are both at their recorded file-size baseline.
+Same reason the trash and page-history panels have none.
+So the per-client reach is `Capability::BlockquoteToggle` in [`client-parity.md`](client-parity.md), where the TUI and mobile read `❌` with the marker to type instead.
+Convention: [`client-editing.md` → Blockquote convention](client-editing.md#blockquote-convention).
 
 ## Zoom / focus on a block
 
@@ -239,7 +317,23 @@ The page's `key:: value` row, the backlinks section, the nested-pages list and t
 `Cmd+J` zoomed into a block of today's journal returns to today's full journal; so do the sidebar's Today, a `Cmd+P` pick, a click on a `[[ref]]` or `#tag` that points back at this page, `[` / `]`, and an `outl://` deep link.
 A commit, a batch op, a quick capture into today, a timeline restore and a peer-driven refresh all **keep** it — none of them is the user asking to go somewhere.
 
-Cross-client contract: [`clients.md` → Zoom / focus on a block](clients.md#zoom--focus-on-a-block-roamworkflowy).
+Cross-client contract: [`client-editing.md` → Zoom / focus on a block](client-editing.md#zoom--focus-on-a-block-roamworkflowy).
+
+## Right-click a bullet — copy a block ref or an embed
+
+The bullet's left click is already taken (zoom on a neutral `•`, toggle the task state otherwise), so the menu rides the right button.
+It offers **Copy block ref** (`((blk-x))`, a link to the block) and **Copy block embed** (`!((blk-x))`, which expands the block inline where it is pasted) — the GUI's half of the TUI's `/refer` and `/refer-embed`, reachable without knowing a chord.
+Right-clicking also moves the selection cursor onto that block, because the rows act on it.
+It closes on Escape, on a click away, and once a row fires; the rows are reachable with Tab and the arrow keys, and nothing is focused on open so a menu summoned while another block is being edited does not blur that draft.
+
+Both labels are **mobile's**, not this client's invention.
+The long-press sheet already ships "Copy block ref"; one action with two labels looks like two actions, and the user has no way to tell which one they meant.
+
+**The menu is a list of rows, never a component per item** (`<BlockContextMenu />`, fed by `menuActions()` in `BlockRow.tsx`), so a new option is one entry in that array.
+Each row is conditional on its callback, and with none of them answered no menu opens at all — the webview's own menu is better than ours showing nothing.
+
+The copy itself is the same round-trip the chord takes, down to the clipboard write, so a row and a chord cannot drift.
+A block created this session and not yet projected to disk has no handle yet, and that refusal ("no ref handle yet — save and retry") reaches the status line instead of leaving the clipboard silently unchanged.
 
 ## Arrow keys walk between blocks in Insert mode
 
@@ -278,7 +372,7 @@ One shared limit: a *line* is a logical `\n` line, never a soft-wrapped visual o
 | word-initial `/` | slash menu | this client's own actions (`actionSlashCommands`, from the `Cmd+K` palette's list), the text inserters (`insertSlashCommands`, from `outl_actions::insert`), plus `/upload`, the workspace's templates and every plugin command — all in `lib/slash-commands.ts` | a text inserter splices its answer over the `/token` and stays in the block; everything else runs the row: a native one through the dispatcher's handler, `instantiateTemplateAt` for `template: <name>`, the file picker for `upload`, else `pluginRun` |
 
 **`/date-today` writes a date into the block; `/today` opens a journal.**
-The first family is `outl_actions::insert` ([`docs/tui.md`](tui.md#date--time-inserters) owns the table), and accepting one splices its text over the `/token` without leaving the block or committing it.
+The first family is `outl_actions::insert` ([`docs/tui-commands.md`](tui-commands.md#date-and-time-inserters) owns the table), and accepting one splices its text over the `/token` without leaving the block or committing it.
 `/date` is the one entry the desktop leaves out: the `/` trigger closes on the first space, so there is no way to type its argument here.
 
 **A slash command is called the same thing here and in the TUI.**
@@ -297,12 +391,12 @@ An inline `((blk))` renders the source text; an orphan renders a raw chip.
 A block whose whole text is one embed (`embedOnlyHandle`) renders `<EmbeddedSubtree />` beneath it: read-only, depth 4, from `ResolvedBlock.children`.
 
 In a `call:<name>` fence, `CodeFenceView`'s `CALL:<NAME>` chip links to the template page through `onOpenPage` → `openPageBySlug` (exact, not `openRef`), resolving the slug via `listTemplates()`; an unknown name is an inert chip.
-Template contract: [`clients.md` → Structural templates](clients.md#structural-templates).
+Template contract: [`client-editing.md` → Structural templates](client-editing.md#structural-templates).
 
 ## Opening an external `[label](url)` link
 
 `<MarkdownInline />` renders external links clickable through an `onLinkClick(href)` prop, and `OutlineView` wires it to `openExternalUrl`.
-Failures land on the status line; ref and tag clicks still navigate, and backlink rows stay inert.
+Failures land on the status line; ref and tag clicks still navigate; a backlink row edits in place and its refs and links navigate too, and only an orphan row stays inert.
 
 An `assets/…` link routes to `openAsset` instead (via `isAssetLink`, `@outl/shared/links`), which opens it in the OS default app.
 Two import paths share the backend `commands::asset`.
@@ -326,14 +420,17 @@ What the modal exchanges with the backend is a flat JSON DTO from `src-tauri/src
 
 ```jsonc
 {
+  "managed": false,           // display-only: Nix / home-manager owns config.toml, so Save is disabled
   "last_workspace": "/Users/me/iCloud/outl",
-  "vim_mode": false,
+  "vim_mode": true,           // stored and shown; the desktop dispatcher never reads it
   "theme": "outl-light",
   "theme_dark": "outl",
   "theme_mode": "auto",       // "light" | "dark" | "auto"
   "font_size": 15,
   "sync_transport": "iroh",  // "iroh" (P2P, default) | "file" (iCloud/fs)
   "backlinks_order": "newest",  // "newest" (default) | "oldest" — read-only, see below
+  "reminders_enabled": true,   // OS notifications for remind:: on this device
+  "reminders_quiet_hours": "",  // "22:00-07:00", or "" for none
   "diagrams": "pele"  // "pele" (default) | "off". Mermaid fences. Mobile writes the same key.
 }
 ```
@@ -343,8 +440,9 @@ What the modal exchanges with the backend is a flat JSON DTO from `src-tauri/src
 `theme`, `theme_dark` and `theme_mode` carry the complete RFC 0022 pair and are owned by the modal.
 Live preview goes through the shared `installTheme`, Save installs the persisted reply, and Cancel or a backdrop click reinstalls the configuration captured on open.
 
-The device's actor id sits beside them as `actor`, a plain ULID.
-Switching workspaces does not rotate it.
+The device's actor id is not part of this DTO: `workspace_stats` reports it as `actor`, a plain ULID, and switching workspaces does not rotate it.
+The crash-reporting switch is not part of it either: it saves on its own, through `getTelemetryEnabled` / `setTelemetryEnabled`.
+Field-by-field user documentation: [`desktop-settings.md`](desktop-settings.md).
 
 ## Paired devices
 

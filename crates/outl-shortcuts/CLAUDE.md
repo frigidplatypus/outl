@@ -45,7 +45,7 @@ A binding that only the TUI cares about still lives here (with `Mode::Normal` / 
   The reason text lives here, not in the client: a client that writes its own wording is a second copy of the fact, which is how three docs ended up disagreeing about `y r`, `:` and mobile undo.
   Rendered to [`docs/client-parity.md`](../../docs/client-parity.md) and pinned by `the_parity_doc_matches_the_code`.
   `Support::Native` is deliberately its own state — reachable, no handler, no nudge (`Backspace` on an empty textarea) — because a boolean would force that row to lie in one direction or the other.
-- **`Capability` / `capability_support`** (`src/capability.rs`, `src/capability_support.rs`) — the sibling catalog for a feature with no chord at all.
+- **`Capability` / `capability_support`** (`src/capability.rs`, `src/capability_support/`) — the sibling catalog for a feature with no chord at all.
   Page history, the plugin marketplace, a calendar grid, templates, attaching a file, pairing a new device, the inline `/` menu.
   `support()` above only covers what a chord can fire; `capability_support()` is a second exhaustive `match`, over `Capability` instead of `Action`, reusing `Support` / `ClientSupport` / `Client` unchanged rather than inventing a parallel type.
   A capability that already has an `Action` (backlinks, block properties, reminders) stays tracked there only — a `Capability` entry for the same fact would be two catalogs disagreeing about one thing.
@@ -59,7 +59,7 @@ A binding that only the TUI cares about still lives here (with `Mode::Normal` / 
   Names are unique across the catalog, because a `/` menu dispatches on this string.
   The TUI's shared built-ins read it directly, and `outl-tui`'s `catalog_name_tests` pins the overlap in both directions.
   It rides the wire on `ActionSupportDto.command` (`outl-tauri-shared`), not on `Binding`: the name is per-action and a binding is per-chord, so a field there would ship `OpenToday`'s name three times.
-- **`CLI_ONLY`** (`src/capability_support.rs`) — the one declared exemption from `no_capability_is_out_of_reach_on_every_client`.
+- **`CLI_ONLY`** (`src/capability_support/mod.rs`) — the one declared exemption from `no_capability_is_out_of_reach_on_every_client`.
   That test is right in general: a capability no client reaches is normally a feature that does not exist, and recording it would be noise.
   A **CLI-only** capability is the case where "missing on all three" is a true and useful statement instead — the feature ships, the surface does not.
   `Capability::Trash` is the first (issue [#287](https://github.com/outlmd/outl/issues/287)): `outl trash list` / `outl trash restore` and the `outl_trash_*` MCP tools exist, no client has a recycle bin.
@@ -75,7 +75,7 @@ A binding that only the TUI cares about still lives here (with `Mode::Normal` / 
   Each client maps `Action -> {do_something}` itself.
   The TUI's `App::dispatch` and the desktop's `lib/action-handlers.ts` are the dispatchers; this crate doesn't know how a "commit insert buffer" actually commits.
   > **Handler behaviour contracts** (e.g. `FoldAll` skipping leaves, `UnfoldAll` walking the full tree, `DeleteRange` iterating bottom-up)
-  > live in the per-client CLAUDE.md (`outl-tui/CLAUDE.md`, `outl-desktop/CLAUDE.md`) under their vim / mode sections,
+  > live with each client (`outl-tui/CLAUDE.md` → "Modes", "Insert mode", and `docs/desktop-keybindings.md` → "Vim parity", "Block-editor chords"),
   > and in `docs/tui.md` / `docs/shortcuts.md` for user-facing copy.
   > This file owns *which `Action` exists*; the *what the handler does* is a per-client concern documented next to the dispatcher.
   > The `doc-sync-guard` hook flags edits to `action-handlers.ts` here as a heuristic —
@@ -87,7 +87,7 @@ A binding that only the TUI cares about still lives here (with `Mode::Normal` / 
   > So the catalog and the TUI's arms can disagree without failing to compile.
   > `docs/shortcuts.md` claimed both clients called `lookup` for months.
   >
-  > **They do disagree, on 22 chords, 6 of which mutate content, the op log, or the session.**
+  > **They do disagree, on 20 chords, 6 of which mutate content, the op log, or the session.**
   > `Ctrl+X` is `CutBlock` here and deletes a character there; `Ctrl+Shift+R` is `OpenReminders` here and redoes there; `Ctrl+Z` is `Undo` here and arms the `z` fold chord there, two keystrokes from a silent edit.
   > `tests/tui_catalog_divergence.rs` owns that list.
   > It pins **both** halves — the catalog rows through `lookup`, the TUI's arm patterns by reading `input/normal.rs`.
@@ -96,12 +96,14 @@ A binding that only the TUI cares about still lives here (with `Mode::Normal` / 
   > `reminder_chord_tests` keeps its own pins on chords that agree; those also appear in that test's `AGREED` table.
   >
   >
-  > **And 31 chords go the other way**: bound in `input/normal.rs`, absent from this catalog entirely, so `docs/shortcuts.md`'s generated halves and the desktop help overlay cannot see them.
-  > `h`, `l`, `w`, `b`, `0`, `$`, `G`, `g g`, `y y`, `/`, `n`, `Ctrl+D`, `Ctrl+U`, `Ctrl+B`, `Ctrl+E`, `Ctrl+S`, `Ctrl+L`, `Alt+↑/↓` and the rest.
+  > **And 25 chords go the other way**: bound in `input/normal.rs`, absent from this catalog entirely, so `docs/shortcuts.md`'s generated halves and the desktop help overlay cannot see them.
+  > `h`, `l`, `w`, `b`, `0`, `$`, `G`, `g g`, `P`, `/`, `n`, `Ctrl+D`, `Ctrl+U`, `Ctrl+B`, `Ctrl+E`, `Ctrl+S`, `Ctrl+L` and the rest.
+  > `y y` and `p` left the list when the desktop needed them: they are `YankCurrentBlock` and `PasteClipboard` here now, and the TUI's own arms already did the same thing, so both sit in `AGREED`.
+  > `Shift+P` (plain paste) stayed behind.
   > `Ctrl+B` and `Ctrl+E` are the sharp pair: `docs/shortcuts.md` publishes both as TUI chords today.
   > `TUI_ONLY` in `tests/tui_only_chords.rs` declares them, and `every_tui_only_chord_is_absent_from_the_catalog` fails when one lands in `defaults.rs` — so the list cannot outlive the gap it records ([#441](https://github.com/outlmd/outl/issues/441)).
   > It caught a wrong row on its first run: `Home` is in the catalog as `OpenToday` and was already a `KNOWN_DIVERGENCES` entry, even though the TUI shares one arm between `0` and `Home`.
-  > Migrating the 31 into the catalog is [#293](https://github.com/outlmd/outl/issues/293), not this gate: each needs an `Action` variant, and `support()` is exhaustive, so every addition is also three per-client verdicts.
+  > Migrating the 25 into the catalog is [#293](https://github.com/outlmd/outl/issues/293), not this gate: each needs an `Action` variant, and `support()` is exhaustive, so every addition is also three per-client verdicts.
   > The test covers `Normal` / `Global` chords a terminal can deliver (no `META` — crossterm never emits it).
   > For `Insert` / `Visual` / `Overlay`, grep `input/` yourself; the build will not do it for you.
 - ❌ User-level overrides (rebinding `i` to `a`).
@@ -131,7 +133,7 @@ A binding that only the TUI cares about still lives here (with `Mode::Normal` / 
    Then wire the handlers the row promised:
    - TUI: `crates/outl-tui/src/input/normal.rs` (its own `match`, not `lookup` — see the note under "What this crate does NOT own").
    - Desktop: the handler group under `crates/outl-desktop/src/lib/` that owns what your action changes — `chrome-`, `cursor-`, `block-`, `page-`, `visual-` or `clipboard-handlers.ts`.
-     `action-handlers.ts` is the assembly and takes no new entries; see `outl-desktop/CLAUDE.md` → "`action-handlers.ts` is eight files".
+     `action-handlers.ts` is the assembly and takes no new entries; see `docs/desktop-keybindings.md` → "`action-handlers.ts` is eight files".
 
    > **This step used to read:** *"A client that doesn't need the action just doesn't add a handler — `lookup` returns `Some(Action::Foo)` and the dispatcher no-ops with a debug log."*
    >
@@ -147,7 +149,7 @@ A binding that only the TUI cares about still lives here (with `Mode::Normal` / 
 
    The first pins `docs/client-parity.md` to the code; the second pins the desktop handler map to the catalog **in both directions** — a promised handler that is missing, and a shipped handler the catalog still calls absent.
 7. **Update both user-visible tables in the same commit:**
-   - `crates/outl-desktop/CLAUDE.md` "OS-standard chrome" / "Block-editor chords" / "Inline markdown" — whichever the chord belongs to.
+   - `docs/desktop-keybindings.md` → "OS-standard chrome", "Block-editor chords", "Inline markdown" — whichever the chord belongs to.
    - `docs/tui.md` if the binding has a TUI counterpart.
    - This `CLAUDE.md`'s mode-semantics example list if the chord is a load-bearing illustration (e.g. the `Cmd+B`-in-Insert vs. `Cmd+B`-in-Global rationale below).
 
@@ -156,20 +158,23 @@ A binding that only the TUI cares about still lives here (with `Mode::Normal` / 
 | Mode | Meaning | Subscribed by |
 |---|---|---|
 | `Global` | Always active. Chrome chords (`Cmd+P`, `Cmd+J`, `Cmd+T`, `Cmd+,`). | Every client. |
-| `Normal` | Vim Normal mode — outline navigation (`j`, `k`, `i`, `o`, `dd`). | TUI always; desktop when `vim_mode == true`. |
-| `Insert` | Inside a textarea / EditBuffer. Movement (`Up`, `Down`, `Left`, `Right`), commit (`Esc`), inline-markdown wrappers (`Cmd+B`, `Cmd+I`). | TUI + desktop. |
+| `Normal` | Vim Normal mode — outline navigation (`j`, `k`, `i`, `o`, `dd`). | TUI always; desktop whenever nothing is focused (its dispatcher never reads `vim_mode`). |
+| `Insert` | Inside a textarea / EditBuffer. Movement (`Up`, `Down`, `Left`, `Right`), commit (`Esc`), inline-markdown wrappers (`Cmd+B`, `Cmd+I`), and the three non-letter move chords (`MoveBlock{Up,Down}`). | TUI + desktop. |
 | `Visual` | Range selection (vim Visual). | TUI; desktop via `V` (vim) **or** `Shift+↑/↓` (`SelectRange*`, any mode — issue #23). |
 | `Overlay` | Picker / settings modal / help is open. | TUI + desktop — used to give the overlay its own escape chord without it colliding with `Normal` mode bindings. |
 
 **`SelectRangeDown` / `SelectRangeUp` are the "enter a mode from another mode" example** (issue #23).
 Bound in **both** `Normal` and `Visual`, they start a contiguous selection from Normal — the desktop's non-vim multi-select entry, reached via its DOM "nothing focused" → Normal fallback — and keep extending it once Visual is active.
 `MoveVisualRange{Up,Down}` are Visual-only, mirroring the single-block `MoveBlock{Up,Down}` chords one mode over.
+Every move row lives in `defaults/move_block.rs`: platform chord first (`Cmd+Shift`), then `Ctrl+Shift`, `Alt`, and the vim letter last (`Shift+K` / `Shift+J`, Normal and Visual only, because a letter in `Insert` would eat typing).
+`MoveBlock*` in `Insert` is a declared row the desktop textarea reads through `insertMoveFor`, never a window-level `preventDefault`: the editor owns the move.
 
 **`Cmd+B` is the canonical "context-dependent chord" example:**
 
 - `Global` mode → no binding (we want bold-in-insert to take priority).
 - `Insert` mode → `WrapBold`.
-- `Normal` mode → no binding either (the desktop frontend used to wire it to "toggle sidebar"; that's `Cmd+Shift+E` now to avoid hijacking markdown's universal bold chord — see `crates/outl-desktop/CLAUDE.md` for the rationale).
+- `Normal` mode → no binding either: the desktop frontend used to wire it to "toggle sidebar", and that's `Cmd+Shift+E` now, to avoid hijacking markdown's universal bold chord.
+  See `docs/shortcuts.md` → "Why the shifted variants for sidebar / backlinks".
 
 If you find yourself wanting two different actions on the same chord across modes, the catalog already supports it — just add two `Binding` rows with different `mode` fields and the `no_duplicate_chord_in_same_mode` test will let them through.
 `Cmd+Shift+X` ships exactly that split today: `WrapStrike` in Insert (textarea focused) and `RunCodeBlock` in Global — inside a textarea the mode-specific row wins, everywhere else the Global one fires.
@@ -190,10 +195,14 @@ Both splits are pinned by tests (`cmd_shift_x_splits_between_insert_and_global`,
   Inside a block editor the webview's native text cut / copy / paste must win, so the catalog stays silent and the dispatcher lets the keystroke through.
   A text-editing app that swallowed `Cmd+X` would be hostile, revisiting the old "X for execute" decision.
 - `Normal` (view) mode → `CutBlock` / `CopyBlock` / `PasteBlock` — act on the whole selected block + subtree.
+  Vim `p` is a separate action, `PasteClipboard`: it always reads the system clipboard, while `Cmd+V` honours a pending cut first.
   These are **`Normal`, not `Global`**: a `Global` binding would shadow the native text cut inside a textarea (the desktop's Insert→Global dispatch fallback).
   Keep them out of `Global`.
-- The desktop reaches `Normal` via its DOM-detected "nothing focused" state, so these fire in view mode **whether or not `vim_mode` is on** — they're view-mode gestures, not vim gestures.
-- Each is **dual-spelled per OS**: `Cmd+X/C/V` (META) and `Ctrl+X/C/V` (CTRL), plus `Cmd/Ctrl+Shift+↑/↓` for the reorder.
+- `Visual` mode → `Cmd/Ctrl+C` is `YankRange`.
+  Without the Visual rows, `Ctrl+C` fell through to the `Global` `Quit` row and closed the desktop window on Linux / Windows.
+  The TUI never sees them: its event loop handles `Ctrl+C` before any mode does.
+- The desktop reaches `Normal` via its DOM-detected "nothing focused" state, so these fire in view mode **whether or not `vim_mode` is on (the dispatcher never reads it)** — they're view-mode gestures, not vim gestures.
+- Each is **dual-spelled per OS**: `Cmd+X/C/V` (META) and `Ctrl+X/C/V` (CTRL), plus the move chords, which have their own rows in `defaults/move_block.rs`.
   Both spellings are bound in `Normal` because the desktop adapter never rewrites `Cmd`↔`Ctrl`.
   Drop the CTRL row and the chord dead-keys on Linux / Windows, the same two-row pattern `Cmd/Ctrl+Z` uses.
 

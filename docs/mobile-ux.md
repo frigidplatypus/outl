@@ -67,7 +67,7 @@ An older answer that lands after a newer one is dropped, since two resolves genu
 
 Two places still show the raw handle, on the desktop too:
 
-- a ref inside a **backlink** row, because the handle collection walks the outline and a backlink's source block is not in it;
+- a ref inside a **backlink** row, because the handle collection walks the outline and a backlink's source block is not in it (it still navigates when tapped);
 - a ref whose source block you are editing **on the page you are looking at**, because that changes neither the slug nor the handle set.
   It settles when you navigate away and back.
 
@@ -132,6 +132,56 @@ A navigation showed the page the user just left answering for the one they opene
 Once the scan replies, a regular page keeps the empty box (a newcomer discovers that pages can cite each other) and a journal stays hidden.
 `lateSectionVisible` (`@outl/shared/outline`) owns the rule; `PageSections.test.tsx` is the net.
 
+## Backlink rows — a place you can work
+
+A backlink row shows a block that lives on another page, and tapping it **edits that block in place** rather than navigating.
+The editor is this client's own `EditableTextarea`, through `<BacklinkRowEditor />`, so the iOS text-input rules (`beforeinput`, `parkCaret`, no write while an IME composes) come with it.
+**The commit is on blur**, never per keystroke: it writes to another page and then re-asks an `O(blocks-in-workspace)` scan.
+The row keeps showing the editor until the fresh rows are in, so you never watch your edit revert and reappear.
+
+The **checkbox** toggles the task on the source page — it used to draw the state and do nothing, and the way out it offered was to leave for that page.
+The **card header** is what still opens the source page.
+
+A **long press** opens the same `<BlockContextMenu>` the outline raises, with task state, indent, outdent, move up / down, create below / above, and delete.
+Seven of those rows take their label and glyph from one shared table, so an action cannot look like two things depending on which sheet you are in.
+Create below / above is the one pair that does **not** raise the keyboard: the new block cites nothing, so no row here will ever render it and there would be no textarea to focus — you are told which page it landed on instead.
+Delete asks when the block has children, in the same prompt the outline uses; a citing block's children are drawn under it, so the count is real.
+Each child is its own tap and long-press target (44 pt minimum) with its own sheet.
+
+The row is drawn by `<BlockReadBody>`, the read-mode half of the outline's `<BlockBody>`, so code fences (including `call:`), tables, quotes, images and properties look as they do on the block's own page, and line breaks are kept.
+Property chips are read-only here.
+The disclosure control on a row with children folds the **source** block (`Op::SetCollapsed` on its own page), and a collapsed citing block hides its children.
+Contract: [`client-backlinks.md` → A row is drawn by the outline's renderer](client-backlinks.md#a-row-is-drawn-by-the-outlines-renderer).
+
+**The card takes one write at a time.**
+The acting row dims and goes `aria-busy` while its write is in flight, and a gesture on another row of the card is dropped in that window.
+None of these is idempotent from your seat — a second toggle flips the task back — and a timeout would be worse than no guard, since firing one while the write still lands means the task flips twice on the retry.
+
+A row whose citing block lives outside any page is **inert**: no editor, no sheet, no jump, because there is no page to address.
+
+Contract, including why a cross-page edit refuses rather than keeping your text somewhere else: [`client-backlinks.md` → Editing a backlink where it is cited](client-backlinks.md#editing-a-backlink-where-it-is-cited).
+
+## Page title - tap to rename
+
+**Tapping the title of a page opens a name sheet**, prefilled with the current name and selected so one keystroke replaces it.
+A small pencil glyph sits beside the title so the gesture is findable; it never appears on a journal or on the launch placeholder, so it cannot shift the title after the fact.
+Submitting the name unchanged, or empty, does nothing: the Rename button stays disabled and no command is sent.
+
+**A journal title still means "back to today".**
+Its slug is its date, so the rename is refused by the backend, and an affordance that exists only to be refused is the defect rather than the guard.
+Press-and-hold on the title still opens page properties on both kinds, unchanged, and a completed hold no longer also opens the rename sheet.
+
+**The field is a sheet, not an input in the header, and that is load-bearing.**
+`document-scroll-lock.ts` stands down for a focused `INPUT`, because there the keyboard owns the scroll.
+That is right for the outline's textareas and wrong for a field in the chrome: WKWebView scrolls the document to keep the caret above the keyboard, and what it scrolls away is the header the field is in.
+That is the journal header riding up.
+`PageNameSheet` is `position: fixed` against `bottom-0` with `keyboardInset()` padding, outside the document flow, so it cannot reproduce it.
+The tap handler also calls `armKeyboard()` **before** the sheet renders, the pattern [the keyboard handoff](#making-a-block-and-typing-in-it-the-keyboard-handoff) records.
+The sheet focuses inside `requestAnimationFrame`, one frame past the gesture window, so from a cold keyboard WKWebView would otherwise raise nothing.
+
+When the name is taken, the app's own alert asks whether to merge this page into the one that holds it, in the same words the page switcher's rename uses.
+Accepting merges the page you were looking at **into** the existing one and opens that page; declining writes nothing and goes nowhere.
+
 ## Page switcher - rename and merge
 
 The long-press sheet that offers delete also offers **Rename page** and **Merge into...**, for regular pages only: journals are excluded, because a journal's slug is its date.
@@ -143,8 +193,9 @@ The commands are the shared `rename_page` / `merge_pages` bodies, so every link 
 - **Merge into...** opens a page picker without the source page, and always asks for a confirmation before writing.
 - **Afterwards** the app opens the resulting page (renamed, or the merge target) and shows a summary with blocks moved, links updated and any property conflicts (the target's value is kept, the dropped one is named).
 
-There is no undo for either action, and a merge does not come apart: see "The opposite direction" in the RFC.
-Neither has a keyboard chord, so the long-press sheet is the only trigger on touch devices.
+There is no undo for either action, and a merge does not come apart: see [RFC 0557 → The opposite direction](rfcs/0557-page-merge-and-rename.md#the-opposite-direction).
+Neither has a keyboard chord.
+A rename has a second door, the [page title](#page-title---tap-to-rename); a merge picked from the target side is reached only here, because the header has no list to turn into a picker.
 `Capability::PageRename` and `Capability::PageMerge` record the verdicts in [client-parity.md](client-parity.md).
 
 ## Opening an external `[label](url)` link
@@ -155,7 +206,8 @@ Tapping an external link opens it in the system browser via **`tauri-plugin-open
 An `assets/…` link routes instead (via `isAssetLink`) to `openAsset` — `open_asset` opens the file in the OS viewer.
 The block long-press **Attach file** action picks a file (`@tauri-apps/plugin-dialog`) → `attachAsset` (shared `commands::asset`).
 On iPad, dragging a file onto a block imports it the same way via the shared `installFileDrop` + `importAssetFile` (`@outl/shared/drag-drop`), best-effort — iPhone rarely delivers a webview drop, so long-press stays the only import path there.
-`[[ref]]`/`#tag` taps still route through `openRef`; backlink rows stay inert.
+`[[ref]]`/`#tag` taps in the outline still route through `openRef`.
+A **backlink** row's tokens navigate too: the row draws through `<BlockReadBody>`, which gets the same `onRefClick` / `onLinkClick`, so a tap on a ref, tag or link opens it and only a tap on the rest of the row opens the editor.
 
 ## Properties (`key:: value`) on a block
 
@@ -197,8 +249,17 @@ The outline bullet and `<CollapseTriangle />` stay outside the quote chrome; a n
 Detection is `splitQuote` + `stripQuoteFromTokens` (`@outl/shared/markdown`, mirror of `outl_actions::quote::split_quote`) so the `> ` isn't rendered twice; it composes with the task checkbox.
 The checkbox has three filled states: DONE is a solid accent circle with a tick, **DOING is an accent ring with a small filled centre**, TODO is a neutral empty ring.
 One tap walks one stop of `TODO → DOING → DONE → none`.
-Toggling: `toggleQuote(id)` → `toggle_quote` → `outl_actions::block::toggle_quote` (no TS string surgery).
-Convention (three-surface parity): [`docs/clients.md` → Blockquote convention](clients.md#blockquote-convention).
+**Nothing in this client toggles it**: a quote is authored by typing `> ` at the front of the block, and the long-press sheet has no quote row.
+The route is wired and this client is not on it: `toggleQuote` (`@outl/shared/api/commands`) → the registered `toggle_quote` command → `outl_actions::block::toggle_quote`, which the desktop reaches through `/quote`.
+So adding a sheet row is a caller rather than a feature, and it needs no TS string surgery when it lands.
+Recorded as `Capability::BlockquoteToggle` → `❌` on mobile in [`client-parity.md`](client-parity.md); the nudge names the marker to type instead.
+Convention (three-surface parity): [`docs/client-editing.md` → Blockquote convention](client-editing.md#blockquote-convention).
+
+**Tap the breadcrumb above a row to open its page at the parent block.**
+The line is a 44 pt tap target (`min-h-11`, borrowing the row's top padding so it never overlaps the row's own tap area) with the text still at 12 px.
+The page opens through the same route as the card header (`onOpenPage`, `openJournalFor` for a journal), folds on the path are opened (that writes ops and syncs), the view is painted once, and the parent is scrolled to the centre with a short highlight (`lib/landed.ts`, `Journal.landing.ts`).
+A tap on a `[[ref]]` or `#tag` inside the line navigates to it instead; an orphan row's line is inert.
+Contract: [`client-backlinks.md` → The breadcrumb opens the page at its parent](client-backlinks.md#the-breadcrumb-opens-the-page-at-its-parent).
 
 ## Zoom / focus on a block
 
@@ -210,7 +271,31 @@ Mobile owns only the touch chrome: the bullet tap moves mark-as-TODO to the long
 **Opening a page leaves the zoom, including the page already open** — Today, the week strip, the calendar, a tap on a `[[ref]]`, the page switcher, a deep link and wake-to-today.
 A commit, a background poll, a peer reload and a capture into today keep it: none of those is the user asking to go somewhere.
 
-Convention: [`docs/clients.md` → Zoom / focus on a block](clients.md#zoom--focus-on-a-block-roamworkflowy).
+Convention: [`docs/client-editing.md` → Zoom / focus on a block](client-editing.md#zoom--focus-on-a-block-roamworkflowy).
+
+## The bullet opens the menu too
+
+A **hold on the bullet** (or on a task's checkbox) raises the same `<BlockContextMenu>` a hold on the row's text does.
+It did not, for a reason nothing on screen explained: `BlockBody.pressedInteractive` refuses to arm the hold inside any `a` / `button` / `[role=button]` / `code` / `textarea`, and the bullet is a `<button>`.
+So the one place a finger reaches for "act on this block" was the one place the gesture died.
+
+The exemption is that control alone — `[data-block-bullet]`, set in `BlockMarkers.tsx` on both the dot and the checkbox — rather than a looser predicate.
+A ref, a tag, a link, inline `code`, the fold triangle and the textarea each still handle their own touch, and a hold on any of them still opens nothing.
+
+**A tap is unchanged**: the dot zooms (or marks TODO where zoom is not wired), the checkbox cycles task state.
+What the hold needed was a second reader of `consumedClick()`.
+Those two buttons `stopPropagation` unconditionally, so the row's `onClick` never sees their click and cannot swallow the one a completed hold produces.
+Without it, holding the bullet opened the menu *and* zoomed on the way out.
+`BlockBody`'s `bulletTap` is that reader, which keeps it at exactly one per gesture.
+
+## Copy block ref / Copy block embed
+
+Two adjacent rows in the long-press menu, and the difference is what a reader sees after pasting.
+**Copy block ref** writes `((blk-XXXXXX))` — a link to the block.
+**Copy block embed** writes `!((blk-XXXXXX))` — the block expanded in place.
+Both read the handle the workspace index already assigned, and both refuse with "no ref handle yet — save and retry" on a block with no sidecar entry.
+
+The `!` is added by `outl_md::inline::block_embed_token`, never by prefixing the ref's result in a client: the GUI pair is the TUI's `/refer` and `/refer-embed`, and a second owner of the syntax is the one that drifts.
 
 ## Paste from external apps
 
@@ -278,7 +363,7 @@ A file that cannot be read stays there and is counted in what the app reports af
 
 The in-app quick capture (`+` → `<CaptureSheet />`) is a different thing and is unchanged: it writes through the op log directly, because the app is already open.
 
-Full behaviour and the per-client table: [`clients.md` → Capturing from outside the app](clients.md#capturing-from-outside-the-app).
+Full behaviour and the per-client table: [`client-outside-the-app.md` → Capturing from outside the app](client-outside-the-app.md#capturing-from-outside-the-app).
 Android's components, the JNI boundary and why they need no "a capture arrived" notification: [`android-platform.md`](android-platform.md#capture-from-outside-the-app).
 
 ## Arrow keys walk between blocks (hardware keyboard)
@@ -305,7 +390,24 @@ The keyboard toolbar + suggester strip have two renderings.
 iOS is native (`OutlToolbarView` swizzled onto `WKContentView`), untouched.
 Android is web: `KeyboardAccessory.tsx` → `<SuggesterStrip />` + `<KeyboardToolbar />`, gated in `Journal.tsx` on `isAndroid && editingId()`.
 Catalog + MFU are shared in `@outl/shared/toolbar` (port of `swift/OutlKit/Toolbar/*`); the action ids are the `window.__outlToolbar(action)` wire contract, so the Swift and TS catalogs stay byte-identical until the native bar retires.
-Convention (shared `dispatchToolbarAction`, the two invariants): [`docs/clients.md` → Keyboard accessory bar](clients.md#keyboard-accessory-bar-mobile).
+Convention (shared `dispatchToolbarAction`, the two invariants): [`docs/client-editing.md` → Keyboard accessory bar](client-editing.md#keyboard-accessory-bar-mobile).
+
+### What shows behind the pill (iOS): the page
+
+The pill is the keyboard's `inputAccessoryView`, and the strip around the capsule is clear, so what shows there is whatever is behind the keyboard: the app's window and the webview's scroll view.
+`OutlBrandChrome` paints those `#0c0814` at launch so the LaunchScreen handoff has no white flash, and it used to keep that fill for the whole session.
+In light mode that was the black band around the white pill, and the black wedges in the keyboard's rounded top corners.
+
+Once the document has loaded (4 s failsafe), `OutlBrandChrome.settle` swaps the window, the root view, the webview and its scroll view to `OutlChrome.pageBackground`: white in light mode, `#0c0814` in dark.
+The colour is dynamic, so a light/dark flip re-resolves it with no repaint code.
+There is deliberately no trait handler: the barcode scanner clears the webview to show the camera behind it and restores the colour it found, and a repaint on a flip mid-scan would cover the camera.
+`underPageBackgroundColor` stays at WebKit's default, which follows the page's CSS background.
+The swap waits for the load because the webview is non-opaque until then: a white window under the dark LaunchScreen would bring the white flash back.
+Neither colour follows an in-app theme preset (mobile has none today, see [theming](theming.md)); they are the `bg` of the `outl-light` / `outl` pair.
+
+A floating overlay in the key window was tried instead of the accessory and dropped.
+The keyboard frame then stopped including the pill, so WebKit's caret reveal parked the caret under it, the iPad floating keyboard left it at the bottom of the screen, and it could cover a sheet's buttons.
+None of that happens with the accessory, and the band was never the accessory's.
 
 ### The row only changes shape between editing sessions
 
@@ -340,10 +442,10 @@ The two storage keys are pinned on both sides — `ToolbarStoreTests` in Swift, 
 Long-press a `` ```lang …``` `` block → "Run `<lang>`" fires `runCodeBlock`.
 Mobile's `src-tauri/src/exec.rs` is a **thin adapter** over `outl_actions::exec::run_code_block` (shared with desktop), wrapping the outcome with a refreshed `PageView`.
 The action only shows when `detectFence` matches; the backend re-validates in `run_block_at_index`, so a false-positive is a toast, not damage.
-Runtimes on iOS: **JS, Python, Lua**. `lang-rust` is off in `Cargo.toml`, and `lang-lisp` is off everywhere by default (see [`docs/clients.md`](clients.md#running-code-blocks)).
-Flow + runtime-catalog rationale: [`docs/clients.md` → Running code blocks](clients.md#running-code-blocks).
+Runtimes on iOS: **JS, Python, Lua**. `lang-rust` is off in `Cargo.toml`, and `lang-lisp` is off everywhere by default (see [`docs/client-editing.md`](client-editing.md#running-code-blocks)).
+Flow + runtime-catalog rationale: [`docs/client-editing.md` → Running code blocks](client-editing.md#running-code-blocks).
 
 ## Insert template (structural templates)
 
 The block long-press menu's "Insert template" action opens `TemplateSheet` (bottom sheet listing `listTemplates()`); picking one calls `instantiateTemplateAt(name, blockId)` and applies the returned `PageView`.
-Wire commands are the shared `list_templates_cmd` / `instantiate_template_at` bodies — no mobile logic; contract in [`docs/clients.md` → Structural templates](clients.md#structural-templates).
+Wire commands are the shared `list_templates_cmd` / `instantiate_template_at` bodies — no mobile logic; contract in [`docs/client-editing.md` → Structural templates](client-editing.md#structural-templates).

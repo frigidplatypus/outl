@@ -12,9 +12,59 @@
  * `Journal.buildContextActions.test.ts` could drive it without mounting
  * the whole component; the export is now honest about where it lives.
  */
+import type { Backlink, BlockNode } from "@outl/shared/api/types";
+import { backlinkEditTargetFor } from "@outl/shared/backlink-edit";
 import { detectFence } from "@outl/shared/highlight";
 import { findBlock } from "@outl/shared/outline";
 import type { BlockContextAction } from "./BlockContextMenu";
+
+/** An action both long-press sheets offer. */
+type SharedRowId =
+  | "toggleTodo"
+  | "newBlockBelow"
+  | "newBlockAbove"
+  | "indent"
+  | "outdent"
+  | "moveUp"
+  | "moveDown"
+  | "delete";
+
+/**
+ * Label and glyph for the rows **both** sheets draw — the outline's and
+ * a backlink row's.
+ *
+ * One action, one label, one glyph, whichever sheet it was reached
+ * from. Two icon literals for "Indent" is how the same action comes to
+ * look like two different ones, and the user has no way to tell which
+ * of the two is the one they meant.
+ */
+const SHARED_ROWS: Record<
+  SharedRowId,
+  { label: string; iconPath: string; destructive?: boolean }
+> = {
+  toggleTodo: { label: "Toggle TODO", iconPath: "M5 12l4 4 10-10" },
+  // Plus above a rule / below a rule — "insert before" and "insert
+  // after". Only `newBlockAbove` has an outline twin: the outline
+  // reaches "below" through Enter at the end of a block.
+  newBlockAbove: { label: "New block above", iconPath: "M12 4v8 M8 8h8 M4 20h16" },
+  newBlockBelow: { label: "New block below", iconPath: "M4 4h16 M12 12v8 M8 16h8" },
+  indent: {
+    label: "Indent",
+    iconPath: "M3 5h12M3 12h8M3 19h12M15 9l3 3-3 3",
+  },
+  outdent: {
+    label: "Outdent",
+    iconPath: "M3 5h12M3 12h8M3 19h12M21 9l-3 3 3 3",
+  },
+  moveUp: { label: "Move up", iconPath: "M12 19V5M5 12l7-7 7 7" },
+  moveDown: { label: "Move down", iconPath: "M12 5v14M19 12l-7 7-7-7" },
+  delete: {
+    label: "Delete",
+    iconPath:
+      "M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-9 0v14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6",
+    destructive: true,
+  },
+};
 
 /**
  * Wire the long-press block id into a typed action list for
@@ -54,6 +104,10 @@ export function buildContextActions(
     /** RFC 0254 phase 4b (issue #18) — copy `id`'s `((blk-XXXXXX))`
      *  ref handle to the OS clipboard. */
     copyBlockRef: (id: string) => void;
+    /** The same handle spelled `!((blk-XXXXXX))`, so a reader expands
+     *  the block inline instead of linking to it — the GUI's half of
+     *  the TUI's `/refer-embed`. */
+    copyBlockEmbed: (id: string) => void;
     /** RFC 0254 phase 4b — create a new sibling immediately above
      *  `id` and start editing it. */
     newBlockAbove: (id: string) => void;
@@ -123,8 +177,7 @@ export function buildContextActions(
       : []),
     {
       id: "toggleTodo",
-      label: "Toggle TODO",
-      iconPath: "M5 12l4 4 10-10",
+      ...SHARED_ROWS.toggleTodo,
       onSelect: () => handlers.toggleTodo(blockId),
     },
     // Touch-native range selection (RFC 0254 phase 3) — the one
@@ -206,10 +259,18 @@ export function buildContextActions(
       onSelect: () => handlers.copyBlockRef(blockId),
     },
     {
+      id: "copyBlockEmbed",
+      label: "Copy block embed",
+      // Arrows pushing out to the corners — "this one expands where you
+      // paste it". The ref row above points at the block; this one
+      // unfolds it, so the two glyphs have to differ as much as the
+      // results do.
+      iconPath: "M15 3h6v6 M9 21H3v-6 M21 3l-7 7 M3 21l7-7",
+      onSelect: () => handlers.copyBlockEmbed(blockId),
+    },
+    {
       id: "newBlockAbove",
-      label: "New block above",
-      // Plus above a horizontal rule — reads as "insert before".
-      iconPath: "M12 4v8 M8 8h8 M4 20h16",
+      ...SHARED_ROWS.newBlockAbove,
       // Ends in an empty block waiting to be typed into, and the menu
       // was opened with the keyboard down.
       armsKeyboard: true,
@@ -251,38 +312,105 @@ export function buildContextActions(
     },
     {
       id: "indent",
-      label: "Indent",
-      iconPath: "M3 5h12M3 12h8M3 19h12M15 9l3 3-3 3",
+      ...SHARED_ROWS.indent,
       onSelect: () => handlers.indent(blockId),
     },
     {
       id: "outdent",
-      label: "Outdent",
-      iconPath: "M3 5h12M3 12h8M3 19h12M21 9l-3 3 3 3",
+      ...SHARED_ROWS.outdent,
       onSelect: () => handlers.outdent(blockId),
     },
     {
       id: "moveUp",
-      label: "Move up",
-      iconPath: "M12 19V5M5 12l7-7 7 7",
+      ...SHARED_ROWS.moveUp,
       enabled: () => canMoveUp,
       onSelect: () => handlers.moveUp(blockId),
     },
     {
       id: "moveDown",
-      label: "Move down",
-      iconPath: "M12 5v14M19 12l-7 7-7-7",
+      ...SHARED_ROWS.moveDown,
       enabled: () => canMoveDown,
       onSelect: () => handlers.moveDown(blockId),
     },
     {
       id: "delete",
-      label: "Delete",
-      iconPath:
-        "M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2m-9 0v14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2V6",
-      destructive: true,
+      ...SHARED_ROWS.delete,
       onSelect: () => handlers.delete(blockId),
     },
+  ];
+}
+
+/**
+ * The same sheet, long-pressed on a **backlink row**.
+ *
+ * Mobile has no chord surface at all, so where the desktop binds a key
+ * to act on a focused backlink, this client offers a row. Each one acts
+ * on the citing block, on the page it lives on — which is why the
+ * handlers take the whole {@link Backlink}: it is what carries
+ * `source_page.id`, and the only page id otherwise in scope on this
+ * card is the one on screen, i.e. the wrong one.
+ *
+ * Three differences from the outline's list, each with a reason:
+ *
+ * - **An orphan backlink gets nothing.** `backlinkEditTarget` is `null`
+ *   when the citing block lives outside any page, so there is no page
+ *   to address a mutation to and guessing one writes to the wrong
+ *   document. Not an empty sheet — no sheet.
+ * - **Move up / down carry no `enabled` guard.** The outline's builder
+ *   resolves a sibling index to hide them at the ends; a backlink row
+ *   resolves no sibling index for a backlink row (the citing block's
+ *   siblings are not on screen), so that position does not exist here.
+ *   Offering both is the honest answer.
+ * - **A create row arms no keyboard**, and that is the only thing the
+ *   create rows give up. A new sibling cites nothing, so it is a
+ *   backlink of no page, appears in no row on this screen, and has no
+ *   editor to focus — `armsKeyboard` would raise the keyboard over
+ *   nothing. The block is still created and the user is told where it
+ *   landed (`backlinkCreatedElsewhere`, called by the host, which
+ *   knows the open page and gets `null` back when it is the source).
+ *   A declared limit beats a wrong target: the TUI hit the same wall
+ *   from the other side and reached the same answer.
+ *
+ * Editing the row's **text** is not here either, because the tap is the
+ * gesture for it (`BacklinksSection`).
+ *
+ * `enabled` is deliberately absent from every row: a long press only
+ * reaches this with a row under the finger, and the card refuses a
+ * second write while one is in flight before the sheet ever opens
+ * (`BacklinksSection.row-ops.ts`).
+ */
+export function buildBacklinkContextActions(
+  link: Backlink | null,
+  node: BlockNode | null,
+  handlers: {
+    toggleTodo: (link: Backlink, node: BlockNode) => void;
+    createBelow: (link: Backlink, node: BlockNode) => void;
+    createAbove: (link: Backlink, node: BlockNode) => void;
+    indent: (link: Backlink, node: BlockNode) => void;
+    outdent: (link: Backlink, node: BlockNode) => void;
+    moveUp: (link: Backlink, node: BlockNode) => void;
+    moveDown: (link: Backlink, node: BlockNode) => void;
+    delete: (link: Backlink, node: BlockNode) => void;
+  },
+): BlockContextAction[] {
+  if (!link || !node || !backlinkEditTargetFor(link, node)) return [];
+  const row = (
+    id: SharedRowId,
+    run: (l: Backlink, n: BlockNode) => void,
+  ) => ({
+    id,
+    ...SHARED_ROWS[id],
+    onSelect: () => run(link, node),
+  });
+  return [
+    row("toggleTodo", handlers.toggleTodo),
+    row("newBlockBelow", handlers.createBelow),
+    row("newBlockAbove", handlers.createAbove),
+    row("indent", handlers.indent),
+    row("outdent", handlers.outdent),
+    row("moveUp", handlers.moveUp),
+    row("moveDown", handlers.moveDown),
+    row("delete", handlers.delete),
   ];
 }
 

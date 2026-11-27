@@ -101,8 +101,10 @@ It is the string the client shows when the user reaches for the action, so it is
 | `ToggleCollapsed` | ✅ | ✅ | ✅ |
 | `ToggleTodo` | ✅ | ✅ | ✅ |
 | `MarkDone` | ✅ | ✅ | ❌ A one-tap finish isn't wired on mobile yet — tap the checkbox through to DONE instead. |
-| `CopyBlockRef` | ✅ | ❌ Copying a block ref isn't on the desktop yet — open the block's properties, or copy the handle from the TUI with `y r`. | ✅ |
+| `CopyBlockRef` | ✅ | ✅ | ✅ |
+| `CopyBlockEmbed` | ✅ | ✅ | ✅ |
 | `DeletePage` | ✅ | ✅ | ✅ |
+| `OpenBacklinkContext` | ✅ | ✅ | ❌ Tap the breadcrumb above the backlink row to open its page at that block. |
 | `InsertRemind` | ✅ | ✅ | ✅ |
 | `InsertRemindNag` | ✅ | ✅ | ❌ The nag preset isn't on mobile — add a reminder, then edit the rule. |
 | `OpenReminders` | ✅ | ✅ | ✅ |
@@ -114,6 +116,7 @@ It is the string the client shows when the user reaches for the action, so it is
 | `CutBlock` | ❌ Cutting a whole block isn't in the TUI yet — use `d d`, then paste. | ✅ | ⚠️ Mobile's cut duplicates the block with a fresh id instead of moving it, so any ((blk-…)) refs pointing at it go stale — copy the ref first (long-press → "Copy block ref") if something else links to it. |
 | `CopyBlock` | ❌ Copying a whole block + subtree isn't in the TUI yet — use `y y` for the block alone. | ✅ | ✅ |
 | `PasteBlock` | ❌ Block-clipboard paste isn't in the TUI yet — `p` pastes the OS clipboard. | ✅ | ✅ |
+| `PasteClipboard` | ✅ | ✅ | ⚠️ Mobile pastes at the caret, not after a selected block — tap a block, then use the system paste. |
 | `ExitInsert` | ✅ | ✅ | ✅ |
 | `CommitAndContinue` | ✅ | ✅ | ✅ |
 | `DeleteEmptyBlock` | ✅ | ✅ _native — Backspace in an empty textarea is handled by the editor itself._ | ✅ |
@@ -164,19 +167,19 @@ the drift this RFC exists to prevent.
 | Capability | TUI | Desktop | Mobile |
 |---|---|---|---|
 | `PageHistory` | ❌ Page history isn't in the TUI — open the same page in the desktop app and use the ⏱ button to see what the op log recorded. | ✅ | ✅ |
-| `PageRename` | ❌ Renaming a page isn't in the TUI yet. Run `outl page rename <old> <new>` from a terminal, or rename it in the desktop or mobile app. Links to the page follow the new name. | ✅ | ✅ |
+| `PageRename` | ✅ | ✅ | ✅ |
 | `PageMerge` | ✅ | ✅ | ✅ |
 | `PluginMarketplace` | ❌ Browsing and installing plugins from a marketplace isn't in the TUI — install by id from a terminal with `outl plugin install <id>`, or use the desktop or mobile app. | ✅ | ✅ |
 | `Calendar` | ⚠️ The TUI's month grid shows which days have journals but can't open one — press `[` / `]` to step a day, or open the quick switcher (Ctrl+P) and type the date (YYYY-MM-DD) to jump straight there. | ✅ | ✅ |
 | `Templates` | ✅ | ✅ | ✅ |
 | `Assets` | ✅ | ✅ | ✅ |
 | `PeerPairing` | ❌ Pairing a new device isn't in the TUI — run `outl peer pair` or `outl peer qr` from a terminal, or pair from the desktop or mobile app. | ⚠️ The desktop can host a pairing (show the QR / ticket) but has no camera to scan one — to join an existing workspace from a desktop, run `outl peer pair` in a terminal. | ✅ |
-| `ReminderNotificationActions` | ❌ Reminder banners can't carry buttons here — open the reminders list (Ctrl+R in the TUI, Cmd/Ctrl+Shift+R on desktop) to snooze or tick off what came due. | ❌ Reminder banners can't carry buttons here — open the reminders list (Ctrl+R in the TUI, Cmd/Ctrl+Shift+R on desktop) to snooze or tick off what came due. | ✅ |
+| `ReminderNotificationActions` | ❌ Reminder banners can't carry buttons here — open the reminders list (g n in the TUI, Cmd/Ctrl+Shift+R on desktop) to snooze or tick off what came due. | ❌ Reminder banners can't carry buttons here — open the reminders list (g n in the TUI, Cmd/Ctrl+Shift+R on desktop) to snooze or tick off what came due. | ✅ |
 | `NestedPages` | ⚠️ The TUI lists nested pages but can't open one from that list — press Ctrl+P and type the page name (`os/linux`) to jump there. | ✅ | ✅ |
 | `ToolbarOrderLock` | — _There's no on-screen toolbar to pin here — these actions have fixed keyboard shortcuts, so they never move._ | — _There's no on-screen toolbar to pin here — these actions have fixed keyboard shortcuts, so they never move._ | ✅ |
 | `OpenExternalFile` | — _A file manager has no terminal client to hand a file to — open the file in the desktop app, or paste its text into a block._ | ✅ | ❌ Opening a file into outl from another app isn't wired up on mobile yet — send it to a computer and open it there, or paste the text into a block. |
 | `TableRendering` | ⚠️ A table wider than the pane wraps instead of scrolling sideways — every row is still there, the columns just stop lining up. Widen the terminal, or open the page in the desktop app. | ✅ | ✅ |
-| `Trash` | ✅ | ✅ | ❌ Restoring a deleted block isn't on the phone yet — open this workspace on your computer and use the trash there. Nothing is lost in the meantime: a delete here is never permanent. |
+| `Trash` | ✅ | ✅ | ✅ |
 | `AutomaticBackups` | ✅ | ✅ | ❌ Automatic backups need `git`, which phones don't have — a computer syncing this workspace snapshots it for you. Your notes are still safe here: deleting is never permanent, and every edit syncs to your other devices. |
 | `QuickCapture` | ⚠️ There's no one-key capture here. Press `t` to jump to today's journal, then add the block there. Press `[` to go back to the day you were on. | ⚠️ There's no one-click capture here. Press Cmd+J to open today's journal, then add the block at the end. The quick switcher (Cmd+P) takes you back. | ✅ |
 | `CaptureOutsideTheApp` | ⚠️ A line captured with `outl capture` lands the next time you start outl here — the desktop and phone apps pick one up while they're running. | ⚠️ Capturing from outside the app runs `outl capture "your line"` — wire it to a Shortcut, a macOS Service or a hotkey and it lands here on the next window focus. | ✅ |
@@ -187,6 +190,9 @@ the drift this RFC exists to prevent.
 | `CrashReportingDisclosure` | ❌ Crash reporting is on, and the terminal does not announce it the way the apps do — run `outl telemetry status` to see where it stands, or read the full list of what a report carries at outl.app/privacy. | ✅ | ✅ |
 | `AboutAndSupport` | ❌ The terminal has no About screen. Run `outl --version` for the build you are running, and the project, its issue tracker and its sponsor page are at github.com/outlmd/outl. | ✅ | ❌ The phone app doesn't show its version or link out yet. Check the build in the App Store or TestFlight, and open github.com/outlmd/outl in a browser to report something or support the project. |
 | `PageEmbed` | ✅ | ✅ | ✅ |
+| `BacklinkInlineEdit` | ✅ | ✅ | ✅ |
+| `BacklinkOpenContext` | ✅ | ✅ | ✅ |
+| `BlockquoteToggle` | ❌ There's no one-gesture blockquote here yet. Type `> ` at the front of a block to quote it, and delete those two characters to unquote it. On a task block it goes after the marker rather than before it, which is what keeps the checkbox. | ✅ | ❌ There's no one-gesture blockquote here yet. Type `> ` at the front of a block to quote it, and delete those two characters to unquote it. On a task block it goes after the marker rather than before it, which is what keeps the checkbox. |
 <!-- END GENERATED: capability-parity -->
 
 ## What this table does not cover

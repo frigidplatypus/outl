@@ -116,13 +116,13 @@ yrs = "0.28"
 # though macOS / curl / Safari trust it fine. Enabling the feature is NOT enough
 # on its own: `system()` must be passed explicitly (default stays EmbeddedWebPki).
 iroh = { version = "1.0.0", features = ["platform-verifier"] }
-iroh-gossip = "0.102.0"
+iroh-gossip = "0.103.0"
 # LAN-local peer discovery (issue #149). Attached POST-bind and fail-soft, not
 # through `Builder::address_lookup` — see `outl-sync-iroh/src/bind.rs`.
 iroh-mdns-address-lookup = "0.6"
 
 # Markdown
-comrak = { version = "0.59", default-features = false }
+comrak = { version = "1.1", default-features = false }
 emojis = "0.9"
 # NFC before slugifying a page name. The slug decides the page's NodeId,
 # so one name spelled two ways (macOS hands back NFD, a Korean IME
@@ -210,10 +210,7 @@ tauri-plugin-os = "2"
 # Dev
 proptest = "1"
 tempfile = "3"
-libc = "0.2"
-# Test-only: backdating a file's mtime is the only way to exercise a TTL
-# without sleeping through it (`outl-core`'s device-store GC).
-filetime = "0.2"
+libc = "=0.2.189"
 
 [profile.release]
 lto = "thin"

@@ -11,6 +11,8 @@
 //! front matter, and `page-frontmatter` reached the property panel as an
 //! editable chip whose deletion froze the page (issue #281).
 
+use std::collections::HashMap;
+
 use outl_core::id::NodeId;
 use outl_core::property::PropValue;
 use outl_core::workspace::Workspace;
@@ -72,15 +74,16 @@ pub fn is_page_model_key(key: &str) -> bool {
 /// `.md` parser only ever yields `Text`, so a `PageRef` or `Tag` comes
 /// back as `Text` with the same string. `List` has no syntax and is dropped.
 ///
-/// The single owner of that mapping. It exists because three callers
-/// need it — the page renderer, the block renderer, and the tree-derived
-/// index — and a block's properties must read the same whether they
-/// arrive through the renderer or through the index.
+/// The single owner of that mapping. It exists because four callers
+/// need it — the page renderer, the block renderer, the clipboard and
+/// the tree-derived index — and a block's properties must read the same
+/// whether they arrive through the renderer or through the index.
 ///
-/// Note this is **not** the rule [`text_properties_of`] applies: that
-/// one keeps `Text` only. The two have disagreed since before either was
-/// documented as an owner; whether the clipboard should be dropping
-/// `PageRef` / `Tag` is a separate question from this one.
+/// The clipboard used to keep `Text` only, through a per-node reader of
+/// its own, so a block copied with `yy` and the same block copied with
+/// `Cmd+C` came out different whenever it carried a `PageRef` or `Tag`.
+/// It projects through the renderer now (`journal::render::project_blocks`),
+/// so the two spellings of "copy" cannot disagree.
 pub(crate) fn renderable_prop_value(value: &PropValue) -> Option<String> {
     match value {
         PropValue::Text(s) | PropValue::PageRef(s) | PropValue::Tag(s) => Some(s.clone()),
@@ -122,26 +125,70 @@ pub fn sort_in_presentation_order(properties: &mut [(String, String)]) {
     properties.sort_by(|a, b| a.0.cmp(&b.0));
 }
 
-/// Textual properties of `node`, minus the page model's book-keeping
-/// ([`is_page_model_key`]), in [`sort_in_presentation_order`].
+/// The properties of one projection, grouped by the node carrying them
+/// and [`sort_in_presentation_order`]ed per node.
+pub(crate) type PropertiesByNode = HashMap<NodeId, Vec<(String, String)>>;
+
+/// Every property carried by one of `ids`, grouped by node, off **one**
+/// pass over the workspace's property map.
 ///
-/// Only `PropValue::Text` survives — `PageRef` / `Tag` / `List` shapes
-/// have no `.md` render syntax and are dropped silently. The single
-/// owner of the "which block properties round-trip through the `.md`
-/// dialect" rule; `clipboard::build_node` and any other serializer share
-/// it instead of re-deriving the filter + sort.
-pub(crate) fn text_properties_of(workspace: &Workspace, node: NodeId) -> Vec<(String, String)> {
-    let mut properties: Vec<(String, String)> = workspace
-        .tree()
-        .properties_of(node)
-        .filter(|(k, _)| !is_page_model_key(k))
-        .filter_map(|(k, v)| match v {
-            PropValue::Text(s) => Some((k.to_string(), s.clone())),
-            _ => None,
-        })
-        .collect();
-    sort_in_presentation_order(&mut properties);
-    properties
+/// The single owner of "the properties of these nodes", and it needs one
+/// because [`outl_core::tree::Tree::properties_of`] filters the whole
+/// workspace-wide map on *every* call — its own doc comment used to claim
+/// the opposite ("without scanning the whole property map"), which is how
+/// two projections of the same subtree ended up on opposite sides of this.
+/// That sentence is gone; the accessor now states its cost and names this
+/// function.
+/// [`crate::render_page_md`] collapsed its per-node filters into a single
+/// pass years ago and measured 13.8 ms → 4.4 ms per page;
+/// [`crate::project_outline`] kept asking per node, so the same page cost
+/// `O(blocks × properties)`. On the real 175k-node / 193k-property
+/// workspace that is **2,590 ms** for one 688-block page — paid by every
+/// GUI mutation, because the reply is built from the tree (root
+/// `CLAUDE.md` invariant 15's first question: who else is asking this).
+///
+/// Two things about the shape, both load-bearing:
+///
+/// - **`ids` must be sorted.** The scan binary-searches it per property,
+///   so an unsorted slice silently drops properties instead of failing.
+/// - **The scope is the subtree, never the workspace.** Grouping all
+///   193k properties to read the ~80 a page owns was measured 2.7×
+///   *slower* than the per-node filtering it replaced. The
+///   whole-workspace map is right for a whole-workspace pass
+///   ([`crate::index::build_properties_index`]) and wrong for one page.
+///
+/// `value` is the caller's mapping from a [`PropValue`] to its string
+/// form, and `None` drops the property. It is a parameter rather than a
+/// fixed rule because the two readers legitimately disagree about
+/// `PropValue::List`: the renderer has no syntax for it
+/// ([`renderable_prop_value`]) while the outline DTO joins it
+/// (`crate::outline::prop_value_to_string`). Folding them together here
+/// would be a behaviour change wearing a refactor's clothes.
+pub(crate) fn group_properties_of<F>(
+    workspace: &Workspace,
+    ids: &[NodeId],
+    value: F,
+) -> PropertiesByNode
+where
+    F: Fn(&PropValue) -> Option<String>,
+{
+    let mut grouped: PropertiesByNode = HashMap::new();
+    for (node, key, raw) in workspace.tree().iter_properties() {
+        if ids.binary_search(&node).is_err() {
+            continue;
+        }
+        let Some(text) = value(raw) else {
+            continue;
+        };
+        grouped
+            .entry(node)
+            .or_default()
+            .push((key.to_string(), text));
+    }
+    for properties in grouped.values_mut() {
+        sort_in_presentation_order(properties);
+    }
+    grouped
 }
 
 #[cfg(test)]
@@ -197,9 +244,11 @@ mod tests {
             .expect("property is set");
         }
 
-        let keys: Vec<String> = text_properties_of(&ws, page)
-            .into_iter()
-            .map(|(k, _)| k)
+        let grouped = group_properties_of(&ws, &[page], renderable_prop_value);
+        let keys: Vec<&str> = grouped[&page]
+            .iter()
+            .map(|(k, _)| k.as_str())
+            .filter(|k| !is_page_model_key(k))
             .collect();
         assert_eq!(keys, ["alpha", "mid", "zeta"]);
     }
