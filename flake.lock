@@ -94,11 +94,11 @@
     "upstream": {
       "flake": false,
       "locked": {
-        "lastModified": 1795880106,
-        "narHash": "sha256-WH3CVcI9Q8s9pHlDgyqoLdg+R411VMwdQbbaQWczmoQ=",
+        "lastModified": 1795965689,
+        "narHash": "sha256-PvIdQGxt+mt7sunlH2XTDJ5A9gCo5uwzT0xzKRuoxT4=",
         "owner": "outlmd",
         "repo": "outl",
-        "rev": "cc9d0a5941ca3f90dd1abda32c5e829148942fc3",
+        "rev": "dcefaa797d79d8ea7623fd7a61e827b45be5b5ef",
         "type": "github"
       },
       "original": {
