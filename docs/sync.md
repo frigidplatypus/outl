@@ -384,6 +384,10 @@ What it gives you:
   A device is the only writer of its own `ops-<actor>.jsonl` and refuses any op claiming its actor, so sending it that actor's ops can never make progress; before this, a device that had lost part of its own history (a data dir restored on a new machine) made every paired peer resend a 20,000-op window of it, every exchange, forever.
   When that skip hides a gap, the log carries one warning per actor per process saying the peer is missing part of its own history and will not take it back over sync.
   The field is additive (no ALPN bump): an old peer ignores it, and a message without it means "unknown", which keeps the old selection.
+  A peer on a build without the field keeps resending, and the receiver refuses every op as before, but it no longer warns for each batch.
+  Ops our log already holds are echoes and log at debug level.
+  Ops it does not hold are refused claims: one warning per peer per five minutes, naming the peer and carrying the totals since the last one.
+  The resend stops only when that peer runs a build that sends `origin`.
   This is the offline catch-up path: the op log (`ops-<actor>.jsonl`) *is* the buffer, so a device that was off for a week reconnects and pulls exactly the missing ops, no full resync.
 - **Transitive relay of ops.**
   Ops authored by actor C and received via peer B are stored locally as `ops-<C>.jsonl`.
@@ -875,7 +879,7 @@ Here are ours:
   The `iroh` transport (the default) removes that dependency and works across non-Apple devices without changing the algorithm or the on-disk layout.
 - **iroh sync still trusts a relay for NAT traversal.**
   Content is E2E encrypted, but a relay operator can see *that* two devices sync, *when*, and roughly *how much* — never *what*.
-  The default is a dedicated relay under outl's `*.iroh.link` namespace (hosted on n0 infra); a fully outl-owned relay fronted by `relay.outl.app` is on the roadmap.
+  The default is `relay.outl.app`, a stock `iroh-relay` the outl project runs; you can point `[sync] relay_url` at your own.
   Full threat model in [relay.md](relay.md).
 - **Desktop cannot join by ticket.**
   The desktop app hosts pairing (QR and ticket) and the phone can host or join, but joining a desktop to another desktop or CLI host needs `outl peer pair --ticket` in a terminal.
@@ -957,8 +961,9 @@ What's left is hardening on top of it:
 - **iroh-blobs snapshot transfer.**
   Once per-page snapshots exist (see [Snapshots](#snapshots)), a freshly paired device shouldn't replay the entire op log over the wire.
   iroh-blobs can ship the binary snapshot directly, then stream only the delta ops past `snapshot.cursor`.
-- **Fully outl-owned relay (`relay.outl.app`).**
-  The default is already a dedicated relay under our `*.iroh.link` namespace (hosted on n0 infra); running the relay on a box we own, fronted by `relay.outl.app` with our own cert, takes the coordination path off third-party infra entirely.
+- **Self-hosted address lookup.**
+  The relay is outl's own now (`relay.outl.app`), but devices still find each other through n0's public address lookup (`dns.iroh.link`).
+  Running that too would take the coordination path off third-party infra entirely.
   Details in [relay.md](relay.md).
 
 [iroh]: https://www.iroh.computer

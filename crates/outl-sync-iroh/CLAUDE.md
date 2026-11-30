@@ -11,6 +11,8 @@ Implements `outl_actions::SyncTransport` using iroh QUIC + iroh-gossip.
   Every client calls `migrate_*` then `PeersStore::load_or_default(workspace_peers_path(root))`.
 - `build_transport(identity_path, workspace_root) -> TransportOutcome` (`device.rs`) — the **single owner** of "may this process bind an endpoint, and with what".
   It reads `[sync] transport` + `[sync] relay_url`, takes the endpoint lease, loads the identity + peer store, and returns `Ready` / `EndpointBusy` / `Disabled`.
+  The relay half is `configured_relay_url`, which the CLI's one-shot endpoints (`host_pairing` / `join_pairing`, `probe_peers`) read too: they bound on outl's relay whatever the config said, and the pairing ticket carried that relay into the joiner's `peers.json` (issue #418).
+  No production `bind_ipv4_only` call passes `None`; `production_endpoints_use_the_configured_relay` fails if one does.
   Every client calls it; the identity + peers + relay recipe used to be written out in the TUI, the shared Tauri backend and `outl sync` separately, and the MCP server skipped it entirely (issue #220).
   `build_default_transport(workspace_root)` is the form every client but mobile calls — it fills in `~/.outl/identity.key`; mobile passes its sandbox path to `build_transport` instead.
   `default_device_dir()` resolves that path and **logs one `WARN` per process when `$OUTL_DEVICE_DIR` redirects it** — a `cargo run` build is a *separate device*, and deleting its store voids every pairing.
@@ -165,7 +167,15 @@ Rules:
   Two things ride on it.
   `ops-<local>.jsonl` is serialized by `outl-core`'s `ops/.lock-<actor>`, a **different** lock from the one this path holds.
   And the dedup key is the HLC and content-blind, so a forged op pre-claims an HLC slot and the user's real op is then dropped as a duplicate, silently.
-  Refused per-op (the rest of the batch still lands) and logged.
+  Refused per-op, echo or not: the rest of the batch still lands.
+  What gets *said* about the refusal is `oplog_own`'s, and it distinguishes two things that arrive under our actor.
+  An **echo** is an op whose HLC our log already holds (a peer on a build older than the `origin` fix resends our gap window every exchange); it is counted in `IngestOutcome::echoed_own` and logged at `debug`.
+  A **claim** is an HLC we do not hold, after the self-heal (`heal_own_index`, which returns how many unlisted HLCs the log has; those count as echoes) had its look: a forged op or our own history being short.
+  It is `refused_own`, and a heal that did not run (cooldown, error) counts as refused, never as an echo.
+  Claims log one `WARN` that names the peer, rate limited per (ops dir, peer) to one per `OWN_CLAIM_WARN_INTERVAL` (300 s, the same as the heal cooldown); the next one carries the totals since the last.
+  `ingest_received_ops` takes the lazy peer label for it, rendered only when something was refused.
+  Counts are distinct HLCs per batch.
+  The receiver cannot stop an old peer from sending; only a desktop on a build with the `origin` fix does.
 - **Torn-tail heal.**
   A kill mid-`write_all` leaves a fragment with no terminator, and appending straight after glues the next op onto it — the glued-line recovery cannot split a torn prefix from a good op, so BOTH are lost.
   `outl-core`'s appender heals this; the ingest, a second writer to the same files, did not until `needs_tail_separator`.
@@ -379,6 +389,7 @@ In all three, **deny cases outnumber allow cases on purpose**, and the allows ar
   The receiver refuses every op claiming its own actor (`write_deduped_batch`, anti-spoof), so a sender that kept resending that actor's gap window looped forever: 70 refusals in 12 minutes on a restored headless node.
   `SyncRequest.origin` / `SyncResponse.origin` (`Option<ActorId>`, absent from an old peer, which keeps the old selection) carry the sender's own actor, and `ops_missing_for` / `ops_missing_for_capped` take it as `peer_origin` and select **nothing** for that actor, gap and fast path alike.
   The skipped gap is named once per actor per process by `warn_peer_short_of_own_log`; the state is in memory only, like the gap cursor.
+  The receiving side of the same loop (a peer on a build without the field): `a_batch_of_our_own_ops_we_already_hold_is_an_echo_not_a_warning`, `an_old_peers_resend_of_our_own_log_is_split_and_warned_once` (`oplog_own/tests.rs`), `a_resend_of_our_own_ops_we_hold_counts_as_echo` and `a_forged_own_actor_batch_is_refused_counted_and_leaves_our_log_byte_identical` (`tests/oplog_guards.rs`).
   Regressions: `the_peers_own_actor_is_not_gap_resent_but_other_gaps_still_are`, `without_an_origin_the_same_gap_is_still_resent`, `the_peers_own_actor_is_not_sent_on_the_fast_path_either`, `skipping_the_peers_own_actor_still_costs_no_open` (`oplog_select/own_actor_tests.rs`), the serde pins in `protocol/delta.rs`, and `tests/own_actor_skip.rs` over a real exchange.
 - Ops from actor C received via peer B are stored as `ops-<C>.jsonl` locally.
   A can get C's ops via A↔B sync even if A never connects to C directly.

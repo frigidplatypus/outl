@@ -64,8 +64,17 @@ const IPV4_UNSPECIFIED: &str = "0.0.0.0:0";
 ///
 /// The n0 relay proved slow/unreachable on some networks (cross-network
 /// connects timing out even on the same LAN), so outl ships its own relay.
-/// A `[sync] relay_url` in the config still overrides this per deployment.
-const DEFAULT_RELAY_URL: &str = "https://use1-1.relay.avelino.outl.iroh.link";
+/// It is the stock `iroh-relay` server, self-hosted by the project; see
+/// `docs/relay.md`. A `[sync] relay_url` in the config still overrides this
+/// per deployment.
+pub(crate) const DEFAULT_RELAY_URL: &str = "https://relay.outl.app";
+
+/// Host of the default relay builds before `relay.outl.app` shipped with (a
+/// dedicated relay hosted by n0). Every `peers.json` written by those builds
+/// stores it, and nothing rewrites it, so dialing adds [`DEFAULT_RELAY_URL`]
+/// next to it (`PeerEntry::iroh_endpoint_addr_with_ifaces`). Kept as a bare
+/// host so the trailing-dot (FQDN) spelling iroh writes matches too.
+pub(crate) const LEGACY_DEFAULT_RELAY_HOST: &str = "use1-1.relay.avelino.outl.iroh.link";
 
 /// Build an `Endpoint::builder(presets::N0)` constrained to **IPv4-only** direct
 /// transports.
@@ -73,7 +82,7 @@ const DEFAULT_RELAY_URL: &str = "https://use1-1.relay.avelino.outl.iroh.link";
 /// `relay_url` selects the relay server the endpoint registers with:
 ///
 /// - `None` (or empty after the config layer normalizes it) uses outl's
-///   own relay, [`DEFAULT_RELAY_URL`] (`use1-1.relay.avelino.outl.iroh.link`), via
+///   own relay, [`DEFAULT_RELAY_URL`] (`relay.outl.app`), via
 ///   [`RelayMode::Custom`].
 /// - `Some(url)` swaps in a different single relay via
 ///   [`RelayMode::Custom`], for users who run their own. The
@@ -90,12 +99,17 @@ const DEFAULT_RELAY_URL: &str = "https://use1-1.relay.avelino.outl.iroh.link";
 /// wraps this and adds the LAN discovery a bare `.bind()` would skip. Both
 /// halves have to be consistent across every endpoint — if only one side
 /// dropped IPv6, the other could still advertise a dead IPv6 path and
-/// re-trigger the stall. The **sync endpoint** is the only one that threads the
-/// *configured* `relay_url`;
-/// pairing / status / test-support pass `None`, which is not "the n0 preset"
-/// — it resolves to [`DEFAULT_RELAY_URL`] like everything else, so they ride
-/// outl's relay too. Only a deployment that overrides `[sync] relay_url` gets
-/// a split, and it is the long-lived sync endpoint that matters there.
+/// re-trigger the stall. Every production endpoint (sync, pairing, the status
+/// probe) threads the *configured* `relay_url`
+/// ([`crate::device::configured_relay_url`]); only test-support passes `None`,
+/// which is not "the n0 preset" — it resolves to [`DEFAULT_RELAY_URL`].
+/// Pairing and the probe used to pass `None` as well, on the reasoning that the
+/// long-lived sync endpoint is the one that matters. It is not the only one:
+/// the pairing ticket carries the relay its endpoint registered with, and the
+/// joiner keeps it in `peers.json`, so a device configured for its own relay
+/// still paired through outl's and stored outl's as the way back
+/// ([issue #418](https://github.com/outlmd/outl/issues/418)).
+/// `production_endpoints_use_the_configured_relay` pins it.
 fn n0_builder_ipv4_only(relay_url: Option<&str>) -> Builder {
     // `clear_ip_transports()` drops the pre-configured 0.0.0.0 + [::] sockets;
     // `bind_addr("0.0.0.0:0")` re-adds IPv4 only. `bind_addr` only errors on an
@@ -297,6 +311,9 @@ fn attach_mdns(endpoint: &Endpoint, advertise: Advertise) {
 }
 
 #[cfg(test)]
+mod relay_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -371,7 +388,7 @@ mod tests {
     /// different directories can share a basename, so a name-only exclusion
     /// (`bind.rs`, `lan.rs`) would silently exempt a future
     /// `protocol/bind.rs` too.
-    fn rust_sources() -> Vec<(String, String)> {
+    pub(super) fn rust_sources() -> Vec<(String, String)> {
         let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
         let mut out = Vec::new();
         for entry in walkdir::WalkDir::new(&src) {

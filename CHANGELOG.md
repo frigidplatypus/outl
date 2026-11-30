@@ -18,7 +18,36 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   If the parent or something above it is folded, it unfolds, and that is a real change that syncs, same as pressing the chevron.
   A `[[ref]]` or `#tag` inside the line goes to its own page instead ([Backlinks](docs/client-backlinks.md#the-breadcrumb-opens-the-page-at-its-parent)).
 
+### Changed
+
+- **iOS builds no longer stop at "Missing Compliance" in App Store Connect.**
+  The app now declares `ITSAppUsesNonExemptEncryption = false`, the same answer that was given by hand for every build.
+  [`docs/ios-platform.md`](docs/ios-platform.md#export-compliance-the-flag-is-about-the-paperwork-not-about-the-code) has the three states of the key and how to change it.
+
+- **The default sync relay is now `relay.outl.app`, run by the outl project.**
+  It replaces `use1-1.relay.avelino.outl.iroh.link`, a dedicated relay hosted by n0.
+  The hosted relay worked well; the reason is cost.
+  A dedicated hosted relay is billed per hour, and the last invoice was $219.88 for one month at today's small usage.
+  outl is an open-source project that makes no money per user and does not control how many people run it, so a bill tied to usage is one it cannot plan for.
+  `relay.outl.app` is the stock `iroh-relay` (same code n0 runs) on a $6/month server, one region (US East), no SLA.
+  It sees connection metadata (IPs, node ids, timing), never note content ([Privacy](docs/privacy.md#sync-relay)).
+  Address lookup still goes through n0's public `dns.iroh.link`.
+  No action needed: an empty or omitted `[sync] relay_url` picks it up.
+  Older builds keep working: the n0 relay stays up until the new release reaches nearly every install.
+  Peers in `peers.json` still name the old relay, so dialing a peer stored on it adds `relay.outl.app` next to it, which reaches a peer on either build; a peer stored on a self-hosted relay is dialed on that relay only ([Relay & NAT traversal](docs/relay.md#before-relayoutlapp-the-hosted-relay)).
+
 ### Fixed
+
+- **`outl peer pair` and `outl peer status` use the relay set in `[sync] relay_url`.**
+  Only the sync endpoint read it; the CLI paired and probed through outl's relay whatever the config said ([#418](https://github.com/outlmd/outl/issues/418)).
+  The desktop app pairs through the same one-shot path when another outl process holds the endpoint, so it follows `relay_url` there too.
+  Pairing is the part that stuck: the ticket carries the host's relay, and the joiner keeps it in `peers.json` as the way back.
+  A device set up for a self-hosted relay therefore stored outl's, and on a network that reaches only the self-hosted one it could not find the host again until `peers.json` was edited by hand.
+  Devices paired that way keep outl's relay in `peers.json` until they are paired again ([Relay config](docs/relay.md#relay-config)).
+
+- **Shift+Tab outdents on the Linux desktop app.**
+  It did nothing, and focus walked backwards through the page buttons.
+  WebKitGTK reports Shift+Tab as `key: "Unidentified"` with `code: "Tab"`, so every `e.key === "Tab"` check missed it; one helper in `lib/key-normalize.ts` now maps it back, in the block editor, the keyboard dispatcher, the autocomplete popups, the property editor and the confirm dialog ([Desktop keybindings](docs/desktop-keybindings.md)).
 
 - **A device missing part of its own history no longer makes every peer resend it forever.**
   A headless node restored on a new machine had lost some of its own ops while a paired desktop kept them.
@@ -26,6 +55,14 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   The loop ran about every 10 s for as long as the peer was online and showed up as 70 `refused ... claiming THIS device's actor id` lines in 12 minutes, plus relay capacity drops.
   The sync request and response now carry the sender's own actor id (additive, no protocol bump; an older peer behaves as before), and a peer's own actor is never selected for it.
   A skipped gap is logged once per process as a warning: sync cannot restore that history; see [Vector-clock delta sync](docs/sync.md).
+
+- **A peer resending our own ops no longer fills the log with warnings.**
+  A paired desktop on a build from before the `origin` fix (v0.13.8) resends a 20,000-op window of the headless node's own log every few seconds.
+  The node refuses it by design, but it counted every op as a forged claim and warned on every batch, without naming the peer.
+  Ops under our actor whose HLC our log already holds are now echoes and log at debug level.
+  Ops it does not hold are still refused and still warn, naming the peer, with one warning per peer per five minutes that carries the totals since the last.
+  Our own log is never written either way.
+  This changes what is logged, not what is sent: the resend itself stops only once the desktop runs a build that includes the `origin` fix (#627).
 
 - **Linux desktop: no display is a message, not a crash.**
   Started over SSH, from a headless session or with a `DISPLAY` that points at a dead X server, outl panicked with `Failed to initialize gtk backend!` and filed a crash report.
