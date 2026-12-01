@@ -53,10 +53,17 @@ pub enum Action {
     /// [`Action::OpenYesterday`], and anchored on today for the same
     /// reason.
     OpenTomorrow,
-    /// Open the previous day's journal (only meaningful on a journal page).
+    /// Open the previous day's journal, from the open journal (from today
+    /// on a page).
     PrevDay,
     /// Open the next day's journal.
     NextDay,
+    /// `[`: the previous day on a journal with no zoom, else back in the
+    /// navigation history. `outl_actions::BracketWalk` decides which.
+    NavigateBack,
+    /// `]`: the next day on a journal with no zoom, else forward in the
+    /// history. A fresh navigation clears what forward would reach.
+    NavigateForward,
     /// Selection one block down (in flat DFS order, skipping collapsed subtrees).
     SelectionDown,
     /// Selection one block up.
@@ -364,6 +371,8 @@ impl Action {
         Action::OpenTomorrow,
         Action::PrevDay,
         Action::NextDay,
+        Action::NavigateBack,
+        Action::NavigateForward,
         Action::SelectionDown,
         Action::SelectionUp,
         Action::OpenRefUnderCursor,
@@ -468,6 +477,8 @@ mod all_tests {
             Action::OpenTomorrow => "OpenTomorrow",
             Action::PrevDay => "PrevDay",
             Action::NextDay => "NextDay",
+            Action::NavigateBack => "NavigateBack",
+            Action::NavigateForward => "NavigateForward",
             Action::SelectionDown => "SelectionDown",
             Action::SelectionUp => "SelectionUp",
             Action::OpenRefUnderCursor => "OpenRefUnderCursor",
@@ -566,5 +577,5 @@ mod all_tests {
 
     /// Bumped together with a new variant. The `name` match above is
     /// what makes forgetting impossible: it will not compile.
-    const EXPECTED_VARIANTS: usize = 88;
+    const EXPECTED_VARIANTS: usize = 90;
 }

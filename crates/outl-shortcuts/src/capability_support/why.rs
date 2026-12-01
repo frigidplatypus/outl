@@ -59,7 +59,7 @@ pub const NO_TUI_MARKETPLACE: &str =
 /// the desktop — neither was true.
 pub const TUI_CALENDAR_IS_READ_ONLY: &str =
     "The TUI's month grid shows which days have journals but can't open one — press \
-     `[` / `]` to step a day, or open the quick switcher (Ctrl+P) and type the date \
+     `g [` / `g ]` to step a day, or open the quick switcher (Ctrl+P) and type the date \
      (YYYY-MM-DD) to jump straight there.";
 
 /// The TUI paints the nested-pages list below the backlinks
@@ -133,7 +133,7 @@ pub const DESKTOP_CAPTURE_HAS_NO_SYSTEM_GESTURE: &str =
 /// from mobile's bottom bar does not.
 pub const TUI_CAPTURE_IS_TWO_STEPS: &str =
     "There's no one-key capture here. Press `t` to jump to today's journal, then add the \
-     block there. Press `[` to go back to the day you were on.";
+     block there. The quick switcher (`Ctrl+P`) takes you back.";
 pub const DESKTOP_CAPTURE_IS_TWO_STEPS: &str =
     "There's no one-click capture here. Press Cmd+J to open today's journal, then add the \
      block at the end. The quick switcher (Cmd+P) takes you back.";

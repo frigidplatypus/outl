@@ -1,7 +1,7 @@
 /**
  * Moving between journal days, and knowing which one is today.
  *
- * Every way of changing day lands here: the header chevrons, the week
+ * Every way of changing day lands here: the title's ‹ › chevrons, the week
  * strip (tap and swipe), the calendar, the bottom bar's Journal tab,
  * and coming back to the app after a while. "Today" is the backend's
  * `today_slug`, re-read on every return to the foreground so a phone
@@ -61,7 +61,10 @@ export function createDayNav(deps: DayNavDeps) {
 
   async function step(by: -1 | 1) {
     const cur = deps.view();
-    if (!cur || cur.page.kind !== "journal") return;
+    if (!cur) return;
+    // Off a journal there is no day to step from: anchor on today, as the
+    // TUI and desktop do.
+    if (cur.page.kind !== "journal") return dayFromToday(by);
     const slug = await deps.withError(() =>
       by < 0 ? previousDay(cur.page.slug) : nextDay(cur.page.slug),
     );

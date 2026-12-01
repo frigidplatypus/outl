@@ -204,8 +204,8 @@ An open overlay (quick switcher, slash menu, search and the rest, below) takes e
 | `f{ch}` / `F{ch}` | Jump to the next / previous occurrence of the next character you type |
 | `z z` | Center the screen on the cursor |
 | `t` | Today's journal |
-| `[` / `]` | Previous / next day from the journal you are on |
-| `g [` / `g ]` | Yesterday / tomorrow relative to today, whatever page you are on |
+| `[` / `]` | Previous / next day on a journal with no zoom; back / forward through the places you visited (journal day, page, zoomed block) on a page or a zoomed block |
+| `g [` / `g ]` | Previous / next journal day from the one you are on (from a page, steps from today) |
 | `g j` | Today (same as `t`) |
 
 **Change text without leaving Normal.**
@@ -304,9 +304,13 @@ Typing goes into one block.
 | `↑` / `↓` | Move between lines of a multi-line block, then continue into the previous / next block |
 | `←` at column 0 / `→` at the end | Continue into the previous block (caret at its end) / next block (caret at its start) |
 | `Home` / `End` | Start / end of the line |
+| `Shift+←` / `Shift+→` / `Shift+Home` / `Shift+End` | Select text inside the block, painted like a selected block. It never moves into a neighbouring block. A plain arrow collapses it to its edge |
 | `Delete` | Delete the character after the caret |
 | `Backspace` | Delete before the caret. On an empty block it deletes the block and moves to the previous one. Between an empty `[[]]` or `(())` it removes the pair |
 | `(` `[` `{` | Insert the closing character too. Typing the closing character yourself adds a second one, so leave the one outl added |
+
+With text selected, typing a character replaces the selection, `Backspace` and `Delete` remove it, and `Esc` commits the block as usual.
+Pasting a URL over the selection makes it a link, see [Paste a URL over selected text](paste.md#paste-a-url-over-selected-text).
 
 Other `Ctrl` and `Alt` chords do nothing in Insert and are never typed as text.
 Readline editing (`Ctrl+A`, `Ctrl+W` and friends) is not implemented.
@@ -387,7 +391,7 @@ A 24-column pane with three sections:
 Opening it moves focus to the first non-empty section (Pinned, then Recent, then Calendar).
 `j` / `k` move, `g` / `G` jump to first and last, `Tab` / `Shift+Tab` cycle sections, `Enter` opens the highlighted page, `Esc` hands the keyboard back to the outline and leaves the sidebar open, `Ctrl+E` closes it.
 `Enter` on a calendar day does nothing yet.
-Step through days with `[` and `]`, or type the date in `Ctrl+P`.
+Step through days with `g [` and `g ]`, or type the date in `Ctrl+P`.
 
 **Deleting a page.**
 `d` on a Pinned or Recent row, or `g d` anywhere, shows `delete page '<title>'? y/n` in the footer.

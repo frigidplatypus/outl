@@ -65,7 +65,11 @@ crates/outl-frontend-shared/
     ├── navigation/
     │   ├── page-key.ts     # createPageKey — the one "did the page change?" memo
     │   ├── page-key.test.ts
-    │   └── page-key.parity.test.ts  # source-read over BOTH clients; declared exceptions only
+    │   ├── page-key.parity.test.ts  # source-read over BOTH clients; declared exceptions only
+    │   ├── nav-history.ts  # createNavHistory — declared mirror of outl_actions::NavHistory (shared JSON fixture)
+    │   ├── nav-recorder.ts # createNavRecorder — back / forward recorded by observing the location
+    │   ├── bracket-walk.ts # bracketWalk, declared mirror of outl_actions::BracketWalk (shared JSON fixture)
+    │   └── reopen.ts       # createLocationOpener — how a GUI reopens an entry; back never creates a page
     ├── markdown/
     │   ├── CrumbTrail.tsx      # a backlink's ancestor breadcrumb, rendered; inert unless the client passes onRefClick/onTagClick
     │   ├── MarkdownInline.tsx
@@ -77,6 +81,8 @@ crates/outl-frontend-shared/
     │   └── caret-nav.test.ts
     ├── paste/
     │   ├── index.ts        # looksLikeOutline/Table/Tabular, choosePasteRoute, utf16/char offsets, pasteEditorUpdate
+    │   ├── link.ts         # linkOverSelection / pasteableUrl / BLOCKED_LINK_SCHEMES: mirror of outl_md::link_paste, pinned by crates/outl-md/tests/link-paste-cases.json
+    │   ├── link.test.ts    # reads that same JSON fixture
     │   ├── table.ts        # clipboard <table> → markdown table (Turndown ships no table rule)
     │   └── paste.test.ts
     ├── autocomplete/

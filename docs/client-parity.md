@@ -63,6 +63,8 @@ It is the string the client shows when the user reaches for the action, so it is
 | `OpenTomorrow` | ✅ | ✅ | ✅ |
 | `PrevDay` | ✅ | ✅ | ✅ |
 | `NextDay` | ✅ | ✅ | ✅ |
+| `NavigateBack` | ✅ | ✅ | ✅ |
+| `NavigateForward` | ✅ | ✅ | ✅ |
 | `SelectionDown` | ✅ | ✅ | — _Not on mobile — tap the block you want instead of moving a selection._ |
 | `SelectionUp` | ✅ | ✅ | — _Not on mobile — tap the block you want instead of moving a selection._ |
 | `OpenRefUnderCursor` | ✅ | ✅ | ✅ |
@@ -170,7 +172,7 @@ the drift this RFC exists to prevent.
 | `PageRename` | ✅ | ✅ | ✅ |
 | `PageMerge` | ✅ | ✅ | ✅ |
 | `PluginMarketplace` | ❌ Browsing and installing plugins from a marketplace isn't in the TUI — install by id from a terminal with `outl plugin install <id>`, or use the desktop or mobile app. | ✅ | ✅ |
-| `Calendar` | ⚠️ The TUI's month grid shows which days have journals but can't open one — press `[` / `]` to step a day, or open the quick switcher (Ctrl+P) and type the date (YYYY-MM-DD) to jump straight there. | ✅ | ✅ |
+| `Calendar` | ⚠️ The TUI's month grid shows which days have journals but can't open one — press `g [` / `g ]` to step a day, or open the quick switcher (Ctrl+P) and type the date (YYYY-MM-DD) to jump straight there. | ✅ | ✅ |
 | `Templates` | ✅ | ✅ | ✅ |
 | `Assets` | ✅ | ✅ | ✅ |
 | `PeerPairing` | ❌ Pairing a new device isn't in the TUI — run `outl peer pair` or `outl peer qr` from a terminal, or pair from the desktop or mobile app. | ⚠️ The desktop can host a pairing (show the QR / ticket) but has no camera to scan one — to join an existing workspace from a desktop, run `outl peer pair` in a terminal. | ✅ |
@@ -181,7 +183,7 @@ the drift this RFC exists to prevent.
 | `TableRendering` | ⚠️ A table wider than the pane wraps instead of scrolling sideways — every row is still there, the columns just stop lining up. Widen the terminal, or open the page in the desktop app. | ✅ | ✅ |
 | `Trash` | ✅ | ✅ | ✅ |
 | `AutomaticBackups` | ✅ | ✅ | ❌ Automatic backups need `git`, which phones don't have — a computer syncing this workspace snapshots it for you. Your notes are still safe here: deleting is never permanent, and every edit syncs to your other devices. |
-| `QuickCapture` | ⚠️ There's no one-key capture here. Press `t` to jump to today's journal, then add the block there. Press `[` to go back to the day you were on. | ⚠️ There's no one-click capture here. Press Cmd+J to open today's journal, then add the block at the end. The quick switcher (Cmd+P) takes you back. | ✅ |
+| `QuickCapture` | ⚠️ There's no one-key capture here. Press `t` to jump to today's journal, then add the block there. The quick switcher (`Ctrl+P`) takes you back. | ⚠️ There's no one-click capture here. Press Cmd+J to open today's journal, then add the block at the end. The quick switcher (Cmd+P) takes you back. | ✅ |
 | `CaptureOutsideTheApp` | ⚠️ A line captured with `outl capture` lands the next time you start outl here — the desktop and phone apps pick one up while they're running. | ⚠️ Capturing from outside the app runs `outl capture "your line"` — wire it to a Shortcut, a macOS Service or a hotkey and it lands here on the next window focus. | ✅ |
 | `TaskList` | ❌ There's no task list here yet. Add a `query` code block with `status: open` to any page and it lists every open task in the workspace. | ✅ | ✅ |
 | `DiagramRendering` | ❌ The terminal keeps a mermaid fence as source. Open the page in the desktop or mobile app to see the diagram. | ✅ | ✅ |
@@ -193,6 +195,7 @@ the drift this RFC exists to prevent.
 | `BacklinkInlineEdit` | ✅ | ✅ | ✅ |
 | `BacklinkOpenContext` | ✅ | ✅ | ✅ |
 | `BlockquoteToggle` | ❌ There's no one-gesture blockquote here yet. Type `> ` at the front of a block to quote it, and delete those two characters to unquote it. On a task block it goes after the marker rather than before it, which is what keeps the checkbox. | ✅ | ❌ There's no one-gesture blockquote here yet. Type `> ` at the front of a block to quote it, and delete those two characters to unquote it. On a task block it goes after the marker rather than before it, which is what keeps the checkbox. |
+| `PasteUrlOverSelection` | ✅ | ✅ | ✅ |
 <!-- END GENERATED: capability-parity -->
 
 ## What this table does not cover

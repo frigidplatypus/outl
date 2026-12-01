@@ -58,9 +58,9 @@ Only [`client-parity.md`](client-parity.md) is generated.
 | Cycle task state on focused or selected block, `(none) → TODO → DOING → DONE → (none)`, one stop per press (T for **t**ask) | `Ctrl+T` / `Ctrl+Enter` | `Cmd/Ctrl+T` / `Cmd/Ctrl+Enter` | tap checkbox |
 | Mark the focused or selected block **DONE** outright from any state, idempotent when already done (D for **d**one). TUI on a query-result embed row (`!((blk-…))`): resolves the handle and completes the *source* block; desktop refuses the row with a pointer to the source | `g D` (chord) | `g D` (Normal) | _(no chord, tap the checkbox through to DONE)_ |
 | Run code block under cursor / selected block (X for e**x**ecute). TUI: when the block isn't code, `g x` instead opens the markdown link `[text](url)` under the cursor, an asset link in the OS default app, anything else in the browser (issue #183) | `g x` chord / `:run` | `Cmd/Ctrl+Shift+X` (inside a textarea the Insert-mode strikethrough wins, commit first or use the Run button; plain `Cmd+X` is the OS cut / block cut) | tap "Run" button |
-| Previous journal day | `[` | `Cmd/Ctrl+[` | swipe right |
-| Next journal day | `]` | `Cmd/Ctrl+]` | swipe left |
-| Open **yesterday's** / **tomorrow's** journal (anchored on today, not on the page you are reading: on a 2020 page `[` means 2020, `g [` still means yesterday) | `g [` / `g ]` | `g [` / `g ]` (Normal) | quick switcher: "Open yesterday's journal" / "Open tomorrow's journal" |
+| On a journal with no zoom: **previous** / **next day**. On a page or a zoomed block: **back** / **forward** through the places you visited (journal day, page, zoomed block; a new visit drops the forward side; a page deleted since is skipped, never recreated) | `[` / `]` | `[` / `]` (Normal), `Cmd/Ctrl+[` / `Cmd/Ctrl+]`; the mouse back / forward buttons always walk the history | Back / forward chevrons in the header always walk the history, shown when there is somewhere to go (off a journal with an empty history, back opens today's journal); on a journal, the title's ‹ › step a day |
+| Previous / next journal day from anywhere (from a page, steps from today; the step is itself a visit, so opening a page from that day and pressing `[` returns to it) | `g [` / `g ]` | `g [` / `g ]` (Normal) | swipe right / left on a journal's week strip |
+| Open **yesterday's** / **tomorrow's** journal, anchored on today | `/yesterday` / `/tomorrow` | quick switcher: "Open yesterday's journal" / "Open tomorrow's journal" | quick switcher: "Open yesterday's journal" / "Open tomorrow's journal" |
 | Export the workspace as plain Markdown (copies it out; the `.md` files on disk are already plain Markdown) | _not in the terminal_; `outl export md <page>` exports one page from a shell (see [`cli.md`](cli.md)) | quick switcher: "Export as Markdown" | Devices sheet, Export card |
 | Toggle sidebar | `Ctrl+E` | `Cmd/Ctrl+Shift+E` | _(single pane)_ |
 | Toggle focus mode (outline only) | `z f` (chord; `F` is find-backward and a terminal sees `Ctrl+Shift+F` as `Ctrl+F`) | `Cmd/Ctrl+Shift+F` | focus button in the capsule |
@@ -105,8 +105,9 @@ Mirrors the convention every markdown editor on the planet ships.
 | Inline code (`` `…` ``) | type `` ` `` | `Cmd/Ctrl+E` | toolbar `<>` |
 | Strikethrough (`~~…~~`) | type `~~` | `Cmd/Ctrl+Shift+X` | type `~~` |
 | Link (`[label](url)`) | type `[` | `Cmd/Ctrl+K` | type `[` |
+| Link from a pasted URL (select text, paste a URL, get `[text](url)`) | paste over a `Shift+arrows` selection | `Cmd/Ctrl+V` over a selection | paste over a selection |
 
-> The TUI has no chord for any of these, it renders the markup but never writes it, so the "type it" cell is the whole story there, not a fallback.
+> The TUI has no chord for any of the wrapping rows above, it renders the markup but never writes it (the pasted-URL row is the exception: it writes the link), so the "type it" cell is the whole story there, not a fallback.
 > Mobile's keyboard toolbar carries bold, italic and code and stops: `ToolbarAction` in `@outl/shared` is the entire button set, and it has no strikethrough and no link.
 > This table claimed "toolbar S" and "toolbar 🔗" for both until the catalog was re-checked against that union.
 
@@ -240,6 +241,7 @@ Reaching the source page is its own capability, `Capability::BacklinkOpenContext
 | Move block down (stay in Insert, same block, caret kept) | `Alt+↓` · `Ctrl+Shift+↓` | `Cmd/Ctrl+Shift+↓` · `Alt+↓` | none |
 | Delete block on empty | `Backspace` on empty | `Backspace` on empty | none |
 | Caret to start / end of the current line | `Home` / `End` | native | native |
+| Select text inside the block | `Shift+←` / `Shift+→` / `Shift+Home` / `Shift+End` (never crosses into another block) | native | native |
 | Walk into the **previous** block, caret at its end | `←` at offset 0 | `←` at offset 0 | `←` at offset 0 _(hardware keyboard)_ |
 | Walk into the **next** block, caret at its start | `→` at the end | `→` at the end | `→` at the end _(hardware keyboard)_ |
 | Walk into the previous / next block keeping the column | `↑` / `↓` on the block's first / last line | same | same _(hardware keyboard)_ |

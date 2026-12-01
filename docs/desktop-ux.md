@@ -314,7 +314,7 @@ The page's `key:: value` row, the backlinks section, the nested-pages list and t
 `j` off the last row of the zoom therefore stops instead of crossing into the backlinks, the way it clamps on an unzoomed page with the section toggled off.
 
 **Opening a page leaves the zoom, including the page already open.**
-`Cmd+J` zoomed into a block of today's journal returns to today's full journal; so do the sidebar's Today, a `Cmd+P` pick, a click on a `[[ref]]` or `#tag` that points back at this page, `[` / `]`, and an `outl://` deep link.
+`Cmd+J` zoomed into a block of today's journal returns to today's full journal; so do the sidebar's Today, a `Cmd+P` pick, a click on a `[[ref]]` or `#tag` that points back at this page, going back or forward (`[` / `]`) onto it, and an `outl://` deep link.
 A commit, a batch op, a quick capture into today, a timeline restore and a peer-driven refresh all **keep** it — none of them is the user asking to go somewhere.
 
 Cross-client contract: [`client-editing.md` → Zoom / focus on a block](client-editing.md#zoom--focus-on-a-block-roamworkflowy).
@@ -392,6 +392,14 @@ A block whose whole text is one embed (`embedOnlyHandle`) renders `<EmbeddedSubt
 
 In a `call:<name>` fence, `CodeFenceView`'s `CALL:<NAME>` chip links to the template page through `onOpenPage` → `openPageBySlug` (exact, not `openRef`), resolving the slug via `listTemplates()`; an unknown name is an inert chip.
 Template contract: [`client-editing.md` → Structural templates](client-editing.md#structural-templates).
+
+## Pasting a URL over selected text
+
+Select some text in a block, paste a URL, and the text becomes the label of a `[text](url)` link.
+It works in a block editor and in the editor of a backlink row, and the caret lands after the link.
+`Cmd/Ctrl+Shift+V` still pastes the raw URL.
+The rule, its exceptions and the limits are in [Paste](paste.md#paste-a-url-over-selected-text); the wiring is in [Desktop keybindings](desktop-keybindings.md#paste-with-and-without-formatting).
+The quick capture box does not do this, because it is not a block editor.
 
 ## Opening an external `[label](url)` link
 

@@ -7,6 +7,17 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 
 ### Added
 
+- **Paste a URL over selected text to make a link.**
+  Select `docs` in `see docs`, paste `https://example.com`, and the block reads `see [docs](https://example.com)`.
+  It works in the desktop, the mobile app and the TUI, and in backlink rows too.
+  Any `scheme://` URL and `mailto:` count; `javascript:`, `data:` and `vbscript:` never become a link.
+  A selection that already holds markup, a selection inside a code block or an open `[[`, and a caret with nothing selected paste as before.
+  `Cmd/Ctrl+Shift+V` still pastes the raw URL ([Paste](docs/paste.md#paste-a-url-over-selected-text)).
+
+- **The TUI can select text inside a block.**
+  In Insert mode `Shift+←` / `Shift+→` / `Shift+Home` / `Shift+End` select within the block, typing replaces the selection, and `Backspace` / `Delete` remove it.
+  The selection is painted with the same colour as a selected block ([Insert mode](docs/tui.md#insert-mode)).
+
 - **Restore a deleted block from the phone.**
   Settings → Trash (or "Open trash" in the search palette) lists what was deleted on any device.
   It puts a block back where it came from, same as the desktop panel and the TUI's `/trash` ([Trash](docs/client-page-lifecycle.md#restoring-a-deleted-block)).
@@ -19,6 +30,14 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   A `[[ref]]` or `#tag` inside the line goes to its own page instead ([Backlinks](docs/client-backlinks.md#the-breadcrumb-opens-the-page-at-its-parent)).
 
 ### Changed
+
+- **On a page or a zoomed block, `[` / `]` now go back / forward through the places you visited.**
+  On a journal with no zoom they still step days, as before.
+  Everywhere else they used to step a day too (from today on a page), and now take you back to where you came from.
+  Journal days, pages and zoomed blocks all count as places, on the TUI and the desktop.
+  The desktop also takes `Cmd/Ctrl+[` / `Cmd/Ctrl+]` and the mouse back / forward buttons, and the phone gets back / forward chevrons in the header.
+  A page deleted since you left it is skipped, never recreated.
+  `g [` / `g ]` step a day from anywhere (from the open journal, or from today on a page), and yesterday / tomorrow from today are `/yesterday` / `/tomorrow` in the TUI and quick-switcher entries on the desktop ([Shortcuts](docs/shortcuts.md)).
 
 - **iOS builds no longer stop at "Missing Compliance" in App Store Connect.**
   The app now declares `ITSAppUsesNonExemptEncryption = false`, the same answer that was given by hand for every build.
@@ -37,6 +56,10 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   Peers in `peers.json` still name the old relay, so dialing a peer stored on it adds `relay.outl.app` next to it, which reaches a peer on either build; a peer stored on a self-hosted relay is dialed on that relay only ([Relay & NAT traversal](docs/relay.md#before-relayoutlapp-the-hosted-relay)).
 
 ### Fixed
+
+- **The TUI no longer crashes on a word motion after a block got shorter.**
+  The caret column could stay past the end of the line after an edit, a peer sync or an external change, and the next `b` read past it.
+  It now lands at the end of the line.
 
 - **`outl peer pair` and `outl peer status` use the relay set in `[sync] relay_url`.**
   Only the sync endpoint read it; the CLI paired and probed through outl's relay whatever the config said ([#418](https://github.com/outlmd/outl/issues/418)).
