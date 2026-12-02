@@ -7,6 +7,23 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 
 ### Added
 
+- **`/date` opens a date picker, on the desktop, the phone and the TUI.**
+  Type `/date` in a block, accept it, and a month grid opens on today with the `/date` token already gone.
+  Pick a day and the block gets `[[2026-12-08]]` at the caret, with the caret after the link.
+  On the desktop the keys are `←`/`→` for a day, `↑`/`↓` for a week, `PgUp`/`PgDn` for a month, `t` for today, `Enter` to insert and `Esc` to close.
+  The TUI adds `h`/`l`, `k`/`j` and `H`/`L`, and `:` switches to the `:date ` line, so `:date +3d` and `:date 2026-12-08` still work there.
+  On the phone the calendar sheet opens titled "Insert a date", and a tap on a day brings the keyboard back with the link in place.
+  Closing the picker leaves the block as it was before the `/`, and you keep editing.
+  A typed offset like `+3d` is still TUI-only ([TUI commands](docs/tui-commands.md#date-and-time-inserters), [Desktop](docs/desktop-ux.md#inline-autocomplete-popups), [Mobile](docs/mobile-ux.md#slash-menu)).
+
+- **The phone has a `/` menu.**
+  Type `/` at the start of a word in a block and the chip strip above the keyboard lists the same commands as the desktop, under the same names.
+  Those are the date and time inserters, `/quote`, `/upload`, your templates, plugin commands and the phone's own actions.
+  An inserter writes its text at the caret and the keyboard stays up.
+  Everything else saves the block first, then runs.
+  Backlink rows have no `/` menu on the phone yet.
+  `/quote` makes the phone the second client that toggles a blockquote without typing `> ` ([Mobile](docs/mobile-ux.md#slash-menu)).
+
 - **Paste a URL over selected text to make a link.**
   Select `docs` in `see docs`, paste `https://example.com`, and the block reads `see [docs](https://example.com)`.
   It works in the desktop, the mobile app and the TUI, and in backlink rows too.
@@ -30,6 +47,13 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   A `[[ref]]` or `#tag` inside the line goes to its own page instead ([Backlinks](docs/client-backlinks.md#the-breadcrumb-opens-the-page-at-its-parent)).
 
 ### Changed
+
+- **On the desktop, a page's properties are one quiet line under the title.**
+  A page with a date, a url, eight tags and a few more keys used to wrap into a block of chips that pushed the outline down.
+  It now reads `2026-11-28 · https://outl.app/blog/… · 8 tags · +3 more`, and clicking it opens one row per property, with long values cut behind `more` and tags shown three at a time with a count.
+  The line leaves out a `draft:: false` and a `title::` that only repeats the page name; the open form still lists them.
+  Your choice of open or closed is remembered on that device, and focus mode fades the line with the rest of the chrome.
+  Nothing about the `.md` changes: every property is still a plain `key:: value` ([Desktop](docs/desktop-ux.md#properties-key-value-chip-row), [Properties](docs/properties.md#edit-a-property)).
 
 - **On a page or a zoomed block, `[` / `]` now go back / forward through the places you visited.**
   On a journal with no zoom they still step days, as before.
@@ -56,6 +80,19 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   Peers in `peers.json` still name the old relay, so dialing a peer stored on it adds `relay.outl.app` next to it, which reaches a peer on either build; a peer stored on a self-hosted relay is dialed on that relay only ([Relay & NAT traversal](docs/relay.md#before-relayoutlapp-the-hosted-relay)).
 
 ### Fixed
+
+- **On the desktop, clicking from one property value to another no longer overwrites the first.**
+  Editing `author`, typing `alice` and clicking the value of `status` used to write `status`'s value into `author::`, and the `status` editor closed.
+  Now `author::` gets `alice` and the `status` value stays open for editing.
+  It happened on block chips and on page properties alike.
+
+- **On the desktop, `j` / `k` scroll the page while the cursor is in the backlinks.**
+  The page followed the cursor through the outline, but once `j` crossed into the "Linked from" rows it stayed put and the cursor walked off the bottom of the window.
+  The backlinks cursor now scrolls the same way: only at the edge, never while the row is already on screen, and a backlinks refresh does not pull the view back to it.
+
+- **A `/` inside an unfinished `[[` or `((` no longer opens the `/` menu.**
+  Typing `[[Read / Watch` used to swap the page suggestions for the command list at the `/`, on the desktop and in the TUI, and picking a command there ran it in the middle of a link.
+  The slash now belongs to the title being typed: the desktop and the phone keep the page suggestions up, and the TUI, whose page popup already closes at a space, opens nothing.
 
 - **The TUI no longer crashes on a word motion after a block got shorter.**
   The caret column could stay past the end of the line after an edit, a peer sync or an external change, and the next `b` read past it.

@@ -21,8 +21,11 @@
 mod ahead_of_log_banner;
 pub(crate) mod backlinks;
 mod chrome;
+pub(crate) mod date_picker;
 mod edit_line;
 mod embed;
+#[cfg(test)]
+mod follow_cursor_tests;
 mod inline;
 mod namespace;
 pub(crate) mod outline;
@@ -107,6 +110,7 @@ pub(crate) fn render_app(f: &mut ratatui::Frame<'_>, app: &mut App) {
         Some(Overlay::Properties(p)) => properties::render_properties(f, area, app, p),
         Some(Overlay::SyncPanel(s)) => sync_panel::render_sync_panel(f, area, app, s),
         Some(Overlay::Trash(t)) => trash::render_trash(f, area, app, t),
+        Some(Overlay::DatePicker(d)) => date_picker::render_date_picker(f, area, app, d),
         None => {}
     }
 

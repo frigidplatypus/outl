@@ -80,6 +80,9 @@ Three rules a contributor will trip on, each bought by a regression:
 
 `followSelection` is the fourth export and answers a different question: it keeps the selected block on screen (`block: "nearest"`, so it is inert while the row is visible).
 It is keyed on the selected id rather than wired into the two movement handlers, so `g g`, `G`, a search hit and a jump out of a panel all inherit it.
+`<AppShell />` calls it twice, once per cursor region: the outline's `selectedBlockId` against `data-block-id`, and `backlinkCursor()` against `data-backlink-row`.
+Following only the first left the page still while `j` walked the backlinks below the fold.
+The id goes through a memo before the effect, so a backlinks refetch (which re-evaluates `backlinkCursor()`) does not re-scroll to a row the user scrolled away from.
 
 ### OS-standard chrome and undo / redo
 
@@ -139,8 +142,10 @@ Load-bearing notes a contributor needs:
   Three things here are load-bearing, and the editor's own comments carry the mechanism:
   **the target is resolved before anything is awaited** (a `preventDefault` only counts during the synchronous dispatch, so a handler that commits first and looks for a neighbour after has already let the browser move the caret);
   **nothing is committed when the keystroke goes nowhere**, because `commit()` writes `editingBlockId = null`, so a `←` in the page's first block would otherwise drop the user out of Insert instead of doing nothing;
-  and **`stopImmediatePropagation` is what stops a double move** — `↑` / `↓` are the catalog's Normal `SelectionUp` / `SelectionDown`, and the commit unmounts the textarea mid-dispatch, so the `window` listener would resolve the same keystroke a second time.
-  Removing that line moves the caret two blocks and leaves the cursor and the editor disagreeing about where it went; `BlockRow.caret-nav.test.tsx` is the net, verified to fail without it, and it also pins that a modified arrow (`Alt+↑` moves the block) never walks.
+  and **`stopImmediatePropagation` is what stops a double move** — `↑` / `↓` are the catalog's Normal `SelectionUp` / `SelectionDown`.
+  The commit unmounts the textarea mid-dispatch, so the `window` listener would resolve the same keystroke a second time.
+  Removing that line moves the caret two blocks and leaves the cursor and the editor disagreeing about where it went.
+  `BlockRow.caret-nav.test.tsx` is the net, verified to fail without it, and it also pins that a modified arrow (`Alt+↑` moves the block) never walks.
   **A held arrow's repeat is swallowed while a step's commit is in flight** (`caretStepping`): a changed draft keeps the textarea mounted for a backend round-trip, and every repeat in that window would otherwise commit the same draft again.
   The walk is `visibleRoots()`, so a zoom is honoured, and it stops at the outline's edges rather than stepping into the backlinks below —
   those rows are editable now, so walking into one would open *another page* for editing from a keystroke aimed at this one.
@@ -182,8 +187,15 @@ Load-bearing notes a contributor needs:
   An action the catalog did not name is **dropped** rather than named locally — the variant is not typeable after a `/`, so a fallback row would be visible and unreachable.
   **A native pick runs through `runNativeSlashCommand` (`lib/shortcuts.ts`), never a dispatcher of its own**, so a command cannot mean one thing from a chord and another from the menu.
   `installShortcuts` publishes that list and drops it on teardown, for the reason `loadPluginBindings` is not module-cached: a workspace swap brings a new handler map.
-  Only the plugin / template half is cached in `block-suggest.ts` — an empty native list cached before the dispatcher installed would leave the menu short forever.
+  Only the backend half (plugins, templates, inserts) is cached in `block-suggest.ts` — an empty native list cached before the dispatcher installed would leave the menu short forever.
   Net: `BlockRow.slash-menu.test.tsx`, a real `<BlockRow />` against a real dispatcher.
+- **The `/date` picker takes the keyboard before anything else in `BlockEditor`.**
+  `datePick.handleKey(e)` is the first line of `handleKeydown`, ahead of `Cmd+Shift+V` and the move-block chord.
+  The keys it owns (`←`/`→`/`↑`/`↓`, `PgUp`/`PgDn`, `t`, `Enter`, `Esc`, all unmodified) get `preventDefault` plus `stopImmediatePropagation`, so the `window` dispatcher never also reads the arrow.
+  Any other key, a modified one included, closes the picker and falls through.
+  A bare modifier press and IME composition leave it open.
+  The key map is chrome, so it lives in `components/block-date-pick.ts`, never in `@outl/shared/date-picker`.
+  What each key does: [`docs/desktop-ux.md`](desktop-ux.md#inline-autocomplete-popups).
 
 ### Vim parity (Normal + Visual)
 

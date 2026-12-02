@@ -247,8 +247,24 @@ The sequence is `openBacklinkContext` in `lib/backlink-jump.ts`, and the unfold 
   Fetched on each open and never cached: the backend answer is a map scan, and a cached list is wrong the first time the user adds a key.
   Navigation goes through `handlePopupNav`, the same contract the `[[` and `/` popups use.
 
-**Page properties** use the same component under the page title (`OutlineView.tsx`), fed by `appState.pageProperties` ← `PageView.page_properties` and written through `set_page_property`.
-It passes `addAffordance="always"` there, because the header has one row and hiding its `+` behind hover would reintroduce the undiscoverable gesture.
+**Page properties** sit under the page title as a band (`components/PagePropertyBand.tsx`, mounted by `PageHeader.tsx`), fed by `appState.pageProperties` ← `PageView.page_properties` and written through `set_page_property`.
+
+- **Collapsed (the default)** it is one quiet line: the values first, the key in the tooltip, at most three of them, then `+N more`.
+  A blog page with `date`, `url`, eight tags and three other keys reads `2026-11-28 · https://outl.app/blog/… · 8 tags · +3 more`.
+  The summary leaves out a `draft` that is not truthy (`true`, `yes`, `1`, `on`) and a `title` that only copies the page heading; both are still in the expanded form.
+  A page with no properties shows only `+ prop`.
+- **Expanded** it is a stacked form, one property per row: the key, the value (click to edit), `×` to delete, and `+ prop` at the end.
+  A value over 80 characters is cut to one line with a `more` / `less` control, and `tags` shows three values and a `+N` count.
+  Tags are separated by commas or spaces, so `tags:: #book #fiction` counts two; a `[[multi word]]` tag stays one.
+  `url` is drawn in the mono font and a truthy `draft` in a heavier weight.
+  These are display hints only: every property is still the `key:: value` string you wrote, and editing writes that string back.
+- **Open and close** by clicking the line, or with the arrow keys from the title and the icons beside it (the band is part of the header's arrow group) and `Enter` / `Space`.
+  The `Properties ▾` button on the expanded form puts the line back.
+  `+ prop` on the collapsed line opens the form with the add row ready; closing the form drops an add row you did not confirm, as `Esc` does.
+- **The choice is remembered on this device** (`outl.page-props-expanded` in `localStorage`, like focus mode) and applies to every page.
+  It is not written to the `.md` or the op log.
+- **Focus mode** (`Cmd/Ctrl+Shift+F`) fades the band with the rest of the chrome; hovering or focusing it brings it back.
+- The band is hidden while zoomed, as before.
 
 Full cross-client table: [`shortcuts.md` → Properties](shortcuts.md#properties-key-value).
 
@@ -289,13 +305,14 @@ A `"> "`-prefixed block renders with a left border and a ~6% tint, right-rounded
 Detection is `splitQuote` plus `stripQuoteFromTokens`.
 
 **`/quote` toggles it**, in the inline slash menu, on the block the slash was typed in.
-The route is `blockSlashCommands` (`lib/slash-commands.ts`) → `createNativeSlashOps` (`components/outline-native-slash.ts`) → `toggleQuote` → the registered `toggle_quote` command → `outl_actions::block::toggle_quote`.
-Typing `> ` at the front of the block still works and is the only route on the other two clients.
+The route is `blockSlashCommands` → `createNativeSlashOps` (both `@outl/shared/slash`) → `toggleQuote` → the registered `toggle_quote` command → `outl_actions::block::toggle_quote`.
+The phone runs the same route from its own `/` menu.
+Typing `> ` at the front of the block still works, and it is the only route on the TUI.
 
 The row rides a reserved sentinel `plugin_id` (`@outl/block`), the same escape hatch `/upload` and `/date-today` use for a core feature with no chord.
 **There is no chord and cannot be one yet**: that needs a `ToggleQuote` `Action` in `outl-shortcuts`, whose `support()` match and `defaults.rs` are both at their recorded file-size baseline.
 Same reason the trash and page-history panels have none.
-So the per-client reach is `Capability::BlockquoteToggle` in [`client-parity.md`](client-parity.md), where the TUI and mobile read `❌` with the marker to type instead.
+So the per-client reach is `Capability::BlockquoteToggle` in [`client-parity.md`](client-parity.md), where the TUI reads `❌` with the marker to type instead.
 Convention: [`client-editing.md` → Blockquote convention](client-editing.md#blockquote-convention).
 
 ## Zoom / focus on a block
@@ -369,14 +386,39 @@ One shared limit: a *line* is a logical `\n` line, never a soft-wrapped visual o
 | `[[…]]` | `RefSuggestPopup` | `search_pages`, the same command the `Cmd+P` picker calls | the page title, or the ISO slug for a journal |
 | `((…))` | `BlockSuggestPopup` | `search_blocks`, from disk, debounced ~150 ms | the ref handle `((blk-XXXXXX))` |
 | `#…` (word-initial, one word) | `RefSuggestPopup` | `search_pages` — a tag *is* a page | the page **slug**, never the title: `#` has no closer, so the first space would end the tag and leave the rest as prose |
-| word-initial `/` | slash menu | this client's own actions (`actionSlashCommands`, from the `Cmd+K` palette's list), the text inserters (`insertSlashCommands`, from `outl_actions::insert`), plus `/upload`, the workspace's templates and every plugin command — all in `lib/slash-commands.ts` | a text inserter splices its answer over the `/token` and stays in the block; everything else runs the row: a native one through the dispatcher's handler, `instantiateTemplateAt` for `template: <name>`, the file picker for `upload`, else `pluginRun` |
+| word-initial `/` | slash menu | this client's own actions (`actionSlashCommands`, from the `Cmd+K` palette's list), the text inserters (`insertSlashCommands`, from `outl_actions::insert`), plus `/upload`, `/quote`, the workspace's templates and every plugin command, in the order `buildSlashUniverse` (`@outl/shared/slash`) gives, ranked by `rankSlashCommands` | a text inserter splices its answer over the `/token` and stays in the block; `/date` opens the date picker; everything else runs the row: a native one through the dispatcher's handler, `instantiateTemplateAt` for `template: <name>`, the file picker for `upload`, else `pluginRun` |
 
 **`/date-today` writes a date into the block; `/today` opens a journal.**
 The first family is `outl_actions::insert` ([`docs/tui-commands.md`](tui-commands.md#date-and-time-inserters) owns the table), and accepting one splices its text over the `/token` without leaving the block or committing it.
-`/date` is the one entry the desktop leaves out: the `/` trigger closes on the first space, so there is no way to type its argument here.
+`/date` ranks first for the query `date`, because an exact id beats every prefix match.
 
-**A slash command is called the same thing here and in the TUI.**
-The name comes from `outl_shortcuts::command_name`, which both clients read — `/today`, `/help`, `/run`, `/pin`, `/refer`, `/open`, `/quit`.
+**`/date` opens a date picker instead of taking an argument.**
+The `/` trigger closes on the first space, so there is no way to type `+3d` here.
+The picker is how this client collects the day.
+Accepting the row removes the `/date` token and opens a month grid under the textarea, on the backend's today (`appState.todaySlug`, never `new Date()`).
+The row is told apart by `isDatePickRow` (the catalog's `picks_date`), never by comparing against the string `"date"`.
+
+| Key | Does |
+|---|---|
+| `←` / `→` | One day back / forward |
+| `↑` / `↓` | One week back / forward |
+| `PgUp` / `PgDn` | One month back / forward, the day clamped to the month's length |
+| `t` | Today |
+| `Enter` | Insert the highlighted day |
+| `Esc` | Close the picker only |
+
+A pick inserts `resolveInsertCommand("date", slug)` at the caret, and the caret lands after the link.
+That is where the token was unless you clicked elsewhere in the text while the picker was open, and anything typed before the link arrives stays after it.
+Clicking a day does the same, and a press anywhere in the picker keeps the textarea focused, so it never blurs.
+The block is not committed while the picker is open, and `Esc` leaves you in the block with the text as it was before the `/`.
+Any other key closes the picker and then does what it always does, so a typed letter is never swallowed.
+A modified key (`Cmd+→`, `Shift+t`) counts as another key.
+Backlink rows get the picker too, because their editor is the same `BlockEditor`.
+The state is `components/block-date-pick.ts`, the grid `components/DatePickerPopup.tsx`, and the arithmetic `stepSlug` / `monthGrid` (`@outl/shared/date-picker`, a declared mirror of `outl_actions::date_picker`).
+A typed offset (`:date +3d`) is TUI-only.
+
+**A slash command is called the same thing here, in the TUI and on the phone.**
+The name comes from `outl_shortcuts::command_name`, which every client reads — `/today`, `/help`, `/run`, `/pin`, `/refer`, `/open`, `/quit`.
 It used to be derived per client: the desktop kebab-cased the `Action` variant, the TUI carried a literal per built-in.
 Of 31 TUI built-ins and 66 desktop action rows exactly two names coincided, so `/today` in the terminal was `/open-today` here.
 An action the catalog does not name is left out of the menu rather than named locally.
