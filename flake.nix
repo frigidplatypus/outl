@@ -332,7 +332,7 @@
             # not taken yet, so the two `bun run build` outputs differ. When
             # either side moves, rebuild and copy the `got: sha256-...` value
             # from the FOD mismatch error into the matching hash here.
-            outputHash = "sha256-So3ojsJQ8gDgqTQXpO9zuJZbSamtI3xet6b7SpxbVhs=";
+            outputHash = "sha256-T0cWVp0MZL8M/my5kmj3O9ZW+K65Wm5lFPlnRzz2p2I=";
           };
 
           outl-desktop = mkOutlDesktop {
@@ -358,7 +358,7 @@
             pname = "outl-desktop-frontend";
             inherit version;
             src = projectSrc;
-            outputHash = "sha256-So3ojsJQ8gDgqTQXpO9zuJZbSamtI3xet6b7SpxbVhs=";
+            outputHash = "sha256-T0cWVp0MZL8M/my5kmj3O9ZW+K65Wm5lFPlnRzz2p2I=";
           };
 
           outl-desktop-dev = mkOutlDesktop {
