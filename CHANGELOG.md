@@ -7,6 +7,30 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 
 ### Added
 
+- **Find text in the open page, in the TUI and on the desktop.**
+  Press `/` in Normal mode or `Ctrl+F`, or run `/find-in-page`, type, and the selection jumps to the first match as you type, with every match highlighted and a `3/12` count beside the query.
+  On the desktop on a Mac `Cmd+F` works too.
+  `↓` / `↑` step through the matches, `Enter` stays on one and `Esc` puts the cursor back where it was.
+  A match inside a folded block is counted.
+  `Enter` on it unfolds the blocks above it, and that unfold syncs like any fold.
+  An all-lowercase query ignores case, a capital makes it exact.
+  On the desktop the bar opens from inside a block too, and `Esc` puts the caret back in it.
+  A click outside the bar closes it on the match it shows.
+  On Windows `Ctrl+F` opens this bar, not the webview's own find box.
+  In the TUI, after `Enter`, `n` / `N` walk the matches and `Esc` clears the highlight.
+  In the TUI the slash command menu moved from `/` to `\` in Normal mode, and a `/` typed inside a block still opens it on every client.
+  The phone points at its Search tab ([TUI](docs/tui.md#finding-and-jumping), [Desktop](docs/desktop-ux.md#find-in-page)).
+
+- **The TUI's search, quick switcher, `:` line, `/` menu and template picker edit like a line.**
+  `←` / `→`, `Home` / `End` and `Delete` move and delete at a caret, `Ctrl+W` / `Ctrl+U` / `Ctrl+K` delete a word, to the start, to the end, and `Ctrl+←` / `Ctrl+→` move by word.
+  A paste while one of them is open goes into the query instead of into the page ([Typing in a query](docs/tui-overlays.md#typing-in-a-query)).
+
+- **A URL typed as plain text is a link.**
+  `see https://adam.ci/train/goals-do-not-work/` now renders the URL as a link on the desktop, the phone and the TUI, and it opens the way `[text](url)` does.
+  Any `scheme://` counts, and `<https://x.com>` too.
+  A full stop or a closing paren after the URL stays out of it.
+  The `.md` keeps exactly what you typed ([Typed URLs](docs/markdown-format.md#typed-urls)).
+
 - **`/date` opens a date picker, on the desktop, the phone and the TUI.**
   Type `/date` in a block, accept it, and a month grid opens on today with the `/date` token already gone.
   Pick a day and the block gets `[[2026-12-08]]` at the caret, with the caret after the link.
@@ -48,6 +72,9 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
 
 ### Changed
 
+- **In the TUI, `n` / `N` repeat whichever search ran last.**
+  After `Ctrl+F` they walk the page's matches (`match 2/5`); after `*`, `#` or `/search` they walk the workspace hits (`hit 2/5`), as before ([TUI](docs/tui.md#finding-and-jumping)).
+
 - **On the desktop, a page's properties are one quiet line under the title.**
   A page with a date, a url, eight tags and a few more keys used to wrap into a block of chips that pushed the outline down.
   It now reads `2026-11-28 · https://outl.app/blog/… · 8 tags · +3 more`, and clicking it opens one row per property, with long values cut behind `more` and tags shown three at a time with a count.
@@ -80,6 +107,23 @@ Format inspired by [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); the
   Peers in `peers.json` still name the old relay, so dialing a peer stored on it adds `relay.outl.app` next to it, which reaches a peer on either build; a peer stored on a self-hosted relay is dialed on that relay only ([Relay & NAT traversal](docs/relay.md#before-relayoutlapp-the-hosted-relay)).
 
 ### Fixed
+
+- **Two paired `outl serve` daemons rebuilt their transport every few seconds, and a new device could not finish its first sync** ([#630](https://github.com/outlmd/outl/issues/630)).
+  `outl serve` rebuilt its transport on every write to `.outl/peers.json`, and the transport writes there itself, to record the address a peer last connected from.
+  A rebuild binds a new port, the other daemon recorded it, and that write made it rebuild in turn, without end.
+  Each rebuild closes every connection, so a transfer to a third device on a slow link was cut before it completed.
+  The daemon now rebuilds only when a device is paired or removed.
+
+- **`o` on a reference in "Linked from" opens a new block under it, on every client.**
+  It used to create an empty sibling on the page that cites yours, where no row shows it, so the key looked like it did nothing.
+  Now `o` on a citing block adds its first child (unfolding the block if it was folded) and puts the cursor in it, inside the section.
+  `o` on a child row still adds a sibling below it.
+  `O` still adds the block above the reference, which nothing in the section can draw, and says which page it went to.
+  Also fixed: on the desktop and the phone a block created or edited from a backlink row could fail to show, because the backlinks were rebuilt from a page file the app had not finished writing and that stale result was kept; the rebuild now waits for pending writes ([Creating a block from a row](docs/client-backlinks.md#creating-a-block-from-a-row)).
+
+- **In the TUI, a search hit inside a folded block lands on a row you can see.**
+  `Enter` on a `/search` hit, and `n` / `N` after it, used to select a block hidden under a fold, so the cursor vanished.
+  The blocks above the hit are unfolded first now.
 
 - **On the desktop, clicking from one property value to another no longer overwrites the first.**
   Editing `author`, typing `alice` and clicking the value of `status` used to write `status`'s value into `author::`, and the `status` editor closed.

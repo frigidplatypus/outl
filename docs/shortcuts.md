@@ -156,13 +156,14 @@ The TUI is vim-style by definition.
 | Reselect last Visual range (chord) | `g v` | `g v` | none |
 | Search workspace for word / block text, forward | `*` | `*` *(seeds picker)* | page switcher "Blocks" tab *(no hit-stepping)* |
 | Search workspace for word / block text, backward | `#` | `#` *(seeds picker)* | page switcher "Blocks" tab *(no hit-stepping)* |
+| Find text in the open page: matches highlighted, folded ones counted, `Enter` unfolds and lands, `n` / `N` repeat it, `Esc` in Normal clears the highlight (an all-lowercase query ignores case) | `/` · `Ctrl+F` / `/find-in-page` | `/` (Normal) · `Cmd+F` · `Ctrl+F` / `/find-in-page`, the two chords from inside a block too (`↓` / `↑` step, `Enter` lands, `Esc` goes back; `n` / `N` and the kept highlight are TUI-only) | none *(the Search tab finds blocks across every page)* |
 | Undo last committed block mutation | `u` | `u` / `Cmd/Ctrl+Z` | keyboard toolbar |
 | Redo | `Ctrl+R` | `Ctrl+R` / `Cmd/Ctrl+Shift+Z` | keyboard toolbar |
 | Yank block ref → clipboard | `y r` / `/refer` | right-click the bullet → "Copy block ref" | long-press → "Copy block ref" |
 | Yank block **embed** → clipboard | `/refer-embed` _(no chord)_ | right-click the bullet → "Copy block embed" | long-press → "Copy block embed" |
 | Enter Visual | `V` _(the catalog spells this `v`; the TUI binds `V` only, [known divergence](../crates/outl-shortcuts/tests/tui_catalog_divergence.rs))_ | `v` | none |
 | Open command palette | `:` | `:` / `Cmd/Ctrl+K` _(the quick switcher opened on `>`: actions with their chords)_ | none |
-| Open slash menu | `/` _(overlay)_ | none _(the desktop's slash menu is inline, inside a block, see Insert mode below)_ | none _(inline too, as chips above the keyboard, see Insert mode below)_ |
+| Open slash menu | `\` _(overlay; `/` is find in page)_ | none _(the desktop's slash menu is inline, inside a block, see Insert mode below)_ | none _(inline too, as chips above the keyboard, see Insert mode below)_ |
 
 > **About `a` / `*` / `#` on the desktop.** The desktop's Normal mode has only a selected block id, no character cursor inside the block. So `a` collapses to `i` (the textarea's own caret takes over), and `*` / `#` seed the picker with the first few words of the selected block's text instead of doing a word-under-cursor search. The catalog still ships these chords so muscle memory from the TUI carries over.
 
@@ -210,13 +211,14 @@ The chords are the ones the tables above already carry, this says what each of t
 | Delete block (`d d`) | deletes it, and its subtree (its children are drawn below the citing block, down to four levels) |
 | Indent / outdent | reparents it among its own page's blocks |
 | Move block up / down | reorders it among its own page's siblings |
-| New block below / above (`o` / `O`) | creates the sibling **on the cited block's page** |
+| New block below / above (`o` / `O`) | `o` on the citing block opens a **new first child** under it (unfolding it if folded) and Insert on it; `O` adds the sibling above it, on the cited block's page, and says so. On a child row both are siblings, inside the drawn subtree |
 | Open the source page at its context (`g o`) | opens the page the citing block lives on, with the block above it selected and its folds opened (`Action::OpenBacklinkContext`; desktop and TUI, and on mobile you tap the breadcrumb) |
 | Undo (`u`) | nothing here, the entry belongs to the page that changed, so open that page first |
 
 Three of those have no visible result **on the citing block**, deliberately: indent, outdent and move reparent or reorder it among siblings the panel does not draw.
 On a child row they do show, because its parent and siblings are on screen.
-`o` / `O` on the citing block does not put the cursor in the new block either (on a child row it does, since the sibling lands inside the drawn children), because a brand-new sibling cites nothing and so is a backlink of no page, except when the page cites *itself*, where the block really is in the outline on screen.
+`O` on the citing block does not put the cursor in the new block either, because a sibling above a reference cites nothing and so no row draws it, except when the page cites *itself*, where the block really is in the outline on screen.
+`o` has no such gap: the new block is the citing block's first child, which is drawn.
 The full reasoning, and why a cross-page edit **refuses** where an ordinary one re-targets: [`client-backlinks.md` → Editing a backlink where it is cited](client-backlinks.md#editing-a-backlink-where-it-is-cited).
 
 On mobile there is no chord surface at all, so these arrive as a tap plus a long-press sheet: [`mobile-ux.md`](mobile-ux.md#backlink-rows--a-place-you-can-work).
@@ -406,8 +408,8 @@ All are Normal mode unless noted.
 | `Ctrl+D` / `Ctrl+U` | Half page down / up |
 | `PageDown` / `PageUp` | Page down / up |
 | `P` | Paste the OS clipboard without formatting |
-| `/` | Open the slash menu |
-| `n` / `N` | Next / previous search hit after `*` or `#` |
+| `\` | Open the slash menu (`/` is find in page, a catalog row) |
+| `n` / `N` | Next / previous match of the last search: the page after `Ctrl+F`, the workspace after `*`, `#` or `/search` |
 | `V` | Enter Visual mode |
 | `Ctrl+B` | Toggle the inline backlinks panel |
 | `Ctrl+E` | Toggle the sidebar |

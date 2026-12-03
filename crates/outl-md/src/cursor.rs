@@ -7,14 +7,15 @@
 //!
 //! - [`ref_at_cursor`] resolves a navigable outl reference
 //!   ([`RefTarget::Page`] / `Journal` / `Tag` / `Block`) under the caret.
-//! - [`link_at_cursor`] resolves a standard markdown link `[text](url)`
-//!   under the caret and returns its URL.
+//! - [`link_at_cursor`] resolves a standard markdown link `[text](url)`,
+//!   or a typed URL (`https://x.com`, `<https://x.com>`), under the caret
+//!   and returns its URL.
 //! - [`byte_index_for_char`] converts a char index (what a cursor column
 //!   is) into a byte offset (what `str` slicing needs).
 
 use chrono::NaiveDate;
 
-use crate::inline::{is_valid_block_handle, try_md_link, InlineTok, RefTarget};
+use crate::inline::{is_valid_block_handle, tokenize, try_md_link, InlineTok, RefTarget};
 
 /// If `char_index` falls inside a `[[ref]]`, `#tag`, or `[[date]]` token
 /// in `text`, return the corresponding [`RefTarget`]. Otherwise `None`.
@@ -117,7 +118,8 @@ pub fn ref_at_cursor(text: &str, char_index: usize) -> Option<RefTarget> {
 
 /// If `char_index` falls anywhere inside a standard markdown link
 /// `[text](url)` in `text` — over the anchor text *or* the URL — return
-/// the link's URL. Otherwise `None`.
+/// the link's URL. A URL typed as plain text (`https://x.com`,
+/// `<https://x.com>`) answers the same way. Otherwise `None`.
 ///
 /// Reuses the canonical `try_md_link` matcher so the notion of "what is
 /// a link" stays owned in one place; `[[page]]` refs are skipped (they are
@@ -125,6 +127,14 @@ pub fn ref_at_cursor(text: &str, char_index: usize) -> Option<RefTarget> {
 /// (e.g. the TUI's `gx` chord) without reimplementing link parsing.
 pub fn link_at_cursor(text: &str, char_index: usize) -> Option<&str> {
     let cursor_byte = byte_index_for_char(text, char_index);
+
+    // The tokenizer's typed URL first: a `[label](url)` it swallowed into
+    // a URL is not a link, and the bracket scan below would open it.
+    if text.contains("://") {
+        if let Some(url) = autolink_at(text, &tokenize(text), cursor_byte) {
+            return Some(url);
+        }
+    }
 
     let mut search = 0usize;
     while let Some(rel_open) = text[search..].find('[') {
@@ -143,7 +153,35 @@ pub fn link_at_cursor(text: &str, char_index: usize) -> Option<&str> {
             _ => search = abs_open + 1,
         }
     }
+    None
+}
 
+/// The typed URL (`InlineTok::Autolink`) whose span holds `cursor_byte`.
+/// Walks the tokenizer's output rather than scanning for `://`, so a URL
+/// inside `` `code` `` or a `[label](url)` is never returned here — the
+/// tokenizer is the one owner of where a typed URL starts and ends.
+fn autolink_at<'a>(text: &'a str, toks: &[InlineTok<'a>], cursor_byte: usize) -> Option<&'a str> {
+    for tok in toks {
+        match tok {
+            InlineTok::Autolink { url, angled } => {
+                // Every token borrows from `text`, so the pointers compare.
+                let start = url.as_ptr() as usize - text.as_ptr() as usize;
+                let pad = usize::from(*angled);
+                if (start - pad..=start + url.len() + pad).contains(&cursor_byte) {
+                    return Some(url);
+                }
+            }
+            InlineTok::Bold { inner }
+            | InlineTok::Italic { inner, .. }
+            | InlineTok::Strike { inner }
+            | InlineTok::Highlight { inner } => {
+                if let Some(url) = autolink_at(text, inner, cursor_byte) {
+                    return Some(url);
+                }
+            }
+            _ => {}
+        }
+    }
     None
 }
 
